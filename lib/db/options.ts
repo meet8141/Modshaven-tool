@@ -23,24 +23,20 @@ function normalizeDistinctValues(values: unknown[]): string[] {
 }
 
 /**
- * Fetches distinct mod-type (category) and brand values from the MongoDB mods collection.
+ * Fetches distinct category and brand values from the MongoDB mods collection.
  */
 export async function getModFieldOptions(): Promise<ModFieldOptions> {
   await connectToDatabase();
 
-  const [modTypes, lowerCats, upperCats, lowerBrands, upperBrands] = await Promise.all([
-    ModModel.distinct('mod-type'),
+  const [lowerCats, upperCats, lowerBrands, upperBrands] = await Promise.all([
     ModModel.distinct('category'),
     ModModel.distinct('Category'),
     ModModel.distinct('brand'),
     ModModel.distinct('Brand'),
   ]);
 
-  const categoryValues =
-    modTypes.length > 0 ? modTypes : [...lowerCats, ...upperCats];
-
   return {
-    categories: normalizeDistinctValues(categoryValues),
+    categories: normalizeDistinctValues([...lowerCats, ...upperCats]),
     brands: normalizeDistinctValues([...lowerBrands, ...upperBrands]),
   };
 }
