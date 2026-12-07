@@ -323,6 +323,7 @@ export async function extractModInfoFromArchive(
 
   const rawCategory = parsedInfo
     ? pickString(parsedInfo, [
+        'mod-type',
         'category',
         'Category',
         'type',
