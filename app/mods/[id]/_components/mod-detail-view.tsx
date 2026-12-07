@@ -59,7 +59,11 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   const [error, setError] = useState<string | null>(null);
 
   // Editable form state (empty if info is absent)
-  const [images, setImages] = useState<ModImageItem[]>([]);
+  const [allImages, setAllImages] = useState<ModImageItem[]>([]);
+  const [mainImageId, setMainImageId] = useState<string | null>(null);
+  const [secondaryImageIds, setSecondaryImageIds] = useState<string[]>([]);
+  const [imageModalOpen, setImageModalOpen] = useState(false);
+
   const [name, setName] = useState('');
   const [author, setAuthor] = useState('');
   const [category, setCategory] = useState('');
@@ -73,7 +77,8 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   // Drag-and-drop state
   const [draggedImageId, setDraggedImageId] = useState<string | null>(null);
   const [mainDropActive, setMainDropActive] = useState(false);
-  const [galleryDropActive, setGalleryDropActive] = useState(false);
+  const [secondaryDropActive, setSecondaryDropActive] = useState(false);
+  const [modalDropActive, setModalDropActive] = useState(false);
   const [dragOverImageId, setDragOverImageId] = useState<string | null>(null);
 
   // Direct R2 & VirusTotal states
@@ -106,7 +111,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
       label: entryPath.split('/').pop() || entryPath,
       source: 'zip',
     }));
-    setImages(zipImages);
+    setAllImages(zipImages);
+    setMainImageId(null);
+    setSecondaryImageIds([]);
 
     setName(payload.info.extractedTitle ?? '');
     setAuthor(payload.info.author ?? '');
@@ -180,6 +187,17 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     };
   }, [fetchDetail, hydrateFromDetail]);
 
+  useEffect(() => {
+    if (!imageModalOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setImageModalOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [imageModalOpen]);
+
   const categoryOptions = useMemo(
     () => mergeOptions(detail?.fieldOptions.categories ?? [], category),
     [detail, category]
@@ -190,47 +208,106 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     [detail, brand]
   );
 
-  const mainImage = images[0] ?? null;
-  const restImages = images.slice(1);
+  const mainImage = useMemo(
+    () => allImages.find((img) => img.id === mainImageId) ?? null,
+    [allImages, mainImageId]
+  );
 
-  const addLocalFiles = useCallback((fileList: FileList | null, asMain: boolean) => {
-    if (!fileList || fileList.length === 0) return;
-    const validFiles = Array.from(fileList).filter(
-      (file) =>
-        ALLOWED_IMAGE_TYPES.has(file.type) ||
-        /\.(png|jpe?g|webp)$/i.test(file.name)
-    );
-    if (validFiles.length === 0) return;
+  const secondaryImages = useMemo(
+    () =>
+      secondaryImageIds
+        .map((sid) => allImages.find((img) => img.id === sid))
+        .filter((item): item is ModImageItem => Boolean(item)),
+    [allImages, secondaryImageIds]
+  );
 
-    const newItems: ModImageItem[] = validFiles.map((file, idx) => {
-      const objectUrl = URL.createObjectURL(file);
-      objectUrlsRef.current.push(objectUrl);
-      return {
-        id: `local-${Date.now()}-${idx}-${file.name}`,
-        src: objectUrl,
-        label: file.name,
-        source: 'local',
-      };
-    });
+  const addLocalFiles = useCallback(
+    (fileList: FileList | null, target: 'main' | 'secondary' | 'modal') => {
+      if (!fileList || fileList.length === 0) return;
+      const validFiles = Array.from(fileList).filter(
+        (file) =>
+          ALLOWED_IMAGE_TYPES.has(file.type) ||
+          /\.(png|jpe?g|webp)$/i.test(file.name)
+      );
+      if (validFiles.length === 0) return;
 
-    setImages((prev) => (asMain ? [...newItems, ...prev] : [...prev, ...newItems]));
+      const newItems: ModImageItem[] = validFiles.map((file, idx) => {
+        const objectUrl = URL.createObjectURL(file);
+        objectUrlsRef.current.push(objectUrl);
+        return {
+          id: `local-${Date.now()}-${idx}-${file.name}`,
+          src: objectUrl,
+          label: file.name,
+          source: 'local',
+        };
+      });
+
+      setAllImages((prev) => [...prev, ...newItems]);
+
+      if (target === 'main') {
+        const [first, ...rest] = newItems;
+        const previousMain = mainImageId;
+        setMainImageId(first.id);
+        setSecondaryImageIds((prev) => {
+          const next = previousMain ? [previousMain, ...prev] : [...prev];
+          return [...next, ...rest.map((item) => item.id)];
+        });
+      } else if (target === 'secondary') {
+        setSecondaryImageIds((prev) => [...prev, ...newItems.map((item) => item.id)]);
+      } else {
+        setImageModalOpen(true);
+      }
+    },
+    [mainImageId]
+  );
+
+  const selectAsMain = useCallback(
+    (imageId: string) => {
+      if (mainImageId === imageId) return;
+      const prevMain = mainImageId;
+      const wasInSecondary = secondaryImageIds.includes(imageId);
+
+      setMainImageId(imageId);
+      setSecondaryImageIds((prev) => {
+        const withoutTarget = prev.filter((idItem) => idItem !== imageId);
+        if (wasInSecondary && prevMain) {
+          return [prevMain, ...withoutTarget];
+        }
+        return withoutTarget;
+      });
+    },
+    [mainImageId, secondaryImageIds]
+  );
+
+  const toggleSecondary = useCallback(
+    (imageId: string) => {
+      if (mainImageId === imageId) {
+        setMainImageId(null);
+      }
+      setSecondaryImageIds((prev) =>
+        prev.includes(imageId)
+          ? prev.filter((idItem) => idItem !== imageId)
+          : [...prev, imageId]
+      );
+    },
+    [mainImageId]
+  );
+
+  const removeFromSecondary = useCallback((imageId: string) => {
+    setSecondaryImageIds((prev) => prev.filter((idItem) => idItem !== imageId));
   }, []);
 
-  const promoteToMain = useCallback((imageId: string) => {
-    setImages((prev) => {
-      const targetIdx = prev.findIndex((item) => item.id === imageId);
-      if (targetIdx <= 0) return prev;
-      const target = prev[targetIdx];
-      const remaining = prev.filter((_, idx) => idx !== targetIdx);
-      return [target, ...remaining];
-    });
+  const deleteCustomImage = useCallback((imageId: string) => {
+    setAllImages((prev) => prev.filter((item) => item.id !== imageId));
+    setMainImageId((prev) => (prev === imageId ? null : prev));
+    setSecondaryImageIds((prev) => prev.filter((idItem) => idItem !== imageId));
   }, []);
 
-  const reorderImages = useCallback((sourceId: string, targetId: string) => {
+  const reorderSecondaryImages = useCallback((sourceId: string, targetId: string) => {
     if (sourceId === targetId) return;
-    setImages((prev) => {
-      const fromIndex = prev.findIndex((item) => item.id === sourceId);
-      const toIndex = prev.findIndex((item) => item.id === targetId);
+    setSecondaryImageIds((prev) => {
+      const fromIndex = prev.indexOf(sourceId);
+      const toIndex = prev.indexOf(targetId);
       if (fromIndex < 0 || toIndex < 0) return prev;
       const next = [...prev];
       const [moved] = next.splice(fromIndex, 1);
@@ -239,57 +316,64 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     });
   }, []);
 
-  const removeImage = useCallback((imageId: string) => {
-    setImages((prev) => prev.filter((item) => item.id !== imageId));
-  }, []);
-
   function handleMainDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setMainDropActive(false);
 
     if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-      addLocalFiles(event.dataTransfer.files, true);
+      addLocalFiles(event.dataTransfer.files, 'main');
       return;
     }
 
     const droppedId = draggedImageId || event.dataTransfer.getData('text/plain');
     if (droppedId) {
-      promoteToMain(droppedId);
+      selectAsMain(droppedId);
     }
     setDraggedImageId(null);
   }
 
-  function handleGalleryDrop(event: DragEvent<HTMLDivElement>) {
+  function handleSecondaryDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
-    setGalleryDropActive(false);
+    setSecondaryDropActive(false);
     setDragOverImageId(null);
 
     if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-      addLocalFiles(event.dataTransfer.files, false);
+      addLocalFiles(event.dataTransfer.files, 'secondary');
       return;
     }
 
-    // If main image is dragged onto gallery container, move it after the first gallery item
     const droppedId = draggedImageId || event.dataTransfer.getData('text/plain');
-    if (droppedId && images.length > 1 && images[0]?.id === droppedId) {
-      reorderImages(droppedId, images[1].id);
+    if (droppedId) {
+      if (droppedId === mainImageId) {
+        setMainImageId(secondaryImageIds[0] ?? null);
+        setSecondaryImageIds((prev) => {
+          const rest = prev.slice(1);
+          return rest.includes(droppedId) ? rest : [...rest, droppedId];
+        });
+      } else if (!secondaryImageIds.includes(droppedId)) {
+        setSecondaryImageIds((prev) => [...prev, droppedId]);
+      }
     }
     setDraggedImageId(null);
   }
 
-  function handleCardDrop(event: DragEvent<HTMLDivElement>, targetId: string) {
+  function handleSecondaryCardDrop(event: DragEvent<HTMLDivElement>, targetId: string) {
     event.preventDefault();
     event.stopPropagation();
     setDragOverImageId(null);
 
     if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-      addLocalFiles(event.dataTransfer.files, false);
+      addLocalFiles(event.dataTransfer.files, 'secondary');
       return;
     }
 
     const sourceId = draggedImageId || event.dataTransfer.getData('text/plain');
     if (sourceId) {
-      reorderImages(sourceId, targetId);
+      if (sourceId === mainImageId) {
+        selectAsMain(targetId);
+      } else {
+        reorderSecondaryImages(sourceId, targetId);
+      }
     }
     setDraggedImageId(null);
   }
@@ -359,7 +443,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="min-h-screen bg-black text-zinc-100">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-6 py-10">
         {/* Top bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] pb-5">
           <div className="flex items-center gap-3 min-w-0">
@@ -404,9 +488,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
         </header>
 
         {loading ? (
-          <div className="flex flex-col gap-4">
-            <div className="h-64 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
-            <div className="h-44 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr]">
+            <div className="h-96 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
+            <div className="h-96 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
           </div>
         ) : error ? (
           <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-5 text-sm text-red-300">
@@ -414,21 +498,19 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
             <p className="mt-1 font-mono text-xs text-red-300/90">{error}</p>
           </div>
         ) : detail ? (
-          <div className="flex flex-col gap-6">
-            {/* 1. Images & Drag-and-Drop Picker */}
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[3fr_2fr]">
+            {/* Left 60%: Images (Side-by-Side Square Panels + Select Modal) */}
             <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-medium text-white">
-                    Images ({images.length})
-                  </h2>
+                  <h2 className="text-sm font-medium text-white">Images</h2>
                   <p className="mt-0.5 text-xs text-zinc-500">
-                    Drag any image to the Main Image slot, reorder the gallery, or drop
-                    local image files.
+                    Drag between Main and Secondary, drop local files, or open Select to
+                    choose from all {allImages.length} images.
                   </p>
                 </div>
 
-                <div>
+                <div className="flex items-center gap-2">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -436,7 +518,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     multiple
                     className="hidden"
                     onChange={(event) => {
-                      addLocalFiles(event.target.files, false);
+                      addLocalFiles(event.target.files, 'modal');
                       event.target.value = '';
                     }}
                   />
@@ -445,13 +527,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     onClick={() => fileInputRef.current?.click()}
                     className="rounded-md border border-white/[0.14] bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/30 hover:text-white"
                   >
-                    + Add Images
+                    + Add Custom Image
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImageModalOpen(true)}
+                    className="rounded-md bg-white px-3.5 py-1.5 text-xs font-medium text-black transition-colors hover:bg-zinc-200"
+                  >
+                    Select Images ({allImages.length})
                   </button>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
-                {/* Main Image Slot */}
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {/* Left Square Panel: Main Image */}
                 <div
                   onDragOver={(event) => {
                     event.preventDefault();
@@ -459,7 +548,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   onDragLeave={() => setMainDropActive(false)}
                   onDrop={handleMainDrop}
-                  className={`flex flex-col rounded-lg border p-3 transition-colors ${
+                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${
                     mainDropActive
                       ? 'border-white bg-white/[0.04]'
                       : 'border-white/[0.12] bg-black'
@@ -472,10 +561,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     {mainImage && (
                       <button
                         type="button"
-                        onClick={() => removeImage(mainImage.id)}
+                        onClick={() => setMainImageId(null)}
                         className="font-mono text-[11px] text-zinc-500 transition-colors hover:text-red-300"
                       >
-                        Remove
+                        Clear
                       </button>
                     )}
                   </div>
@@ -491,7 +580,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         setDraggedImageId(null);
                         setDragOverImageId(null);
                       }}
-                      className="group relative aspect-video w-full cursor-grab overflow-hidden rounded-md border border-white/[0.08] bg-zinc-950 active:cursor-grabbing"
+                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-md border border-white/[0.08] bg-zinc-950 active:cursor-grabbing"
                     >
                       <Image
                         unoptimized
@@ -500,51 +589,105 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         fill
                         className="object-cover"
                       />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2.5 py-2">
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 py-2">
                         <p className="truncate font-mono text-[11px] text-zinc-200">
                           {mainImage.label}
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex aspect-video w-full items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500">
-                      Drop an image here to set as Main Image
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setImageModalOpen(true)}
+                      className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500 transition-colors hover:border-white/30 hover:text-zinc-300"
+                    >
+                      Drop an image here or click Select Images
+                    </button>
                   )}
                 </div>
 
-                {/* Rest of the Images */}
+                {/* Right Square Panel: Secondary Image(s) */}
                 <div
                   onDragOver={(event) => {
                     event.preventDefault();
-                    setGalleryDropActive(true);
+                    setSecondaryDropActive(true);
                   }}
-                  onDragLeave={() => setGalleryDropActive(false)}
-                  onDrop={handleGalleryDrop}
-                  className={`flex flex-col rounded-lg border p-3 transition-colors ${
-                    galleryDropActive
+                  onDragLeave={() => setSecondaryDropActive(false)}
+                  onDrop={handleSecondaryDrop}
+                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${
+                    secondaryDropActive
                       ? 'border-white bg-white/[0.04]'
                       : 'border-white/[0.12] bg-black'
                   }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
-                      Rest of the Images ({restImages.length})
+                      Secondary Image ({secondaryImages.length})
                     </span>
-                    <span className="font-mono text-[11px] text-zinc-600">
-                      Drag to reorder or drop onto Main
-                    </span>
+                    {secondaryImages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSecondaryImageIds([])}
+                        className="font-mono text-[11px] text-zinc-500 transition-colors hover:text-red-300"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
 
-                  {restImages.length === 0 ? (
-                    <div className="flex min-h-[168px] flex-1 items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500">
-                      {images.length === 0
-                        ? 'No images found in archive. Drop or click "+ Add Images".'
-                        : 'No additional images. Drop more images here if needed.'}
+                  {secondaryImages.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setImageModalOpen(true)}
+                      className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500 transition-colors hover:border-white/30 hover:text-zinc-300"
+                    >
+                      Drop images here or click Select Images
+                    </button>
+                  ) : secondaryImages.length === 1 ? (
+                    <div
+                      draggable
+                      onDragStart={(event) => {
+                        setDraggedImageId(secondaryImages[0].id);
+                        event.dataTransfer.setData('text/plain', secondaryImages[0].id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedImageId(null);
+                        setDragOverImageId(null);
+                      }}
+                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-md border border-white/[0.08] bg-zinc-950 active:cursor-grabbing"
+                    >
+                      <Image
+                        unoptimized
+                        src={secondaryImages[0].src}
+                        alt={secondaryImages[0].label}
+                        fill
+                        className="object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 py-2">
+                        <p className="truncate font-mono text-[11px] text-zinc-200">
+                          {secondaryImages[0].label}
+                        </p>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => selectAsMain(secondaryImages[0].id)}
+                            className="rounded border border-white/20 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200 hover:border-white/40 hover:text-white"
+                          >
+                            Make Main
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromSecondary(secondaryImages[0].id)}
+                            className="font-mono text-xs text-zinc-400 hover:text-red-300"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      {restImages.map((img) => (
+                    <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto pr-0.5">
+                      {secondaryImages.map((img) => (
                         <div
                           key={img.id}
                           draggable
@@ -560,18 +703,18 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           onDragLeave={() => {
                             setDragOverImageId((prev) => (prev === img.id ? null : prev));
                           }}
-                          onDrop={(event) => handleCardDrop(event, img.id)}
+                          onDrop={(event) => handleSecondaryCardDrop(event, img.id)}
                           onDragEnd={() => {
                             setDraggedImageId(null);
                             setDragOverImageId(null);
                           }}
-                          className={`group flex cursor-grab flex-col overflow-hidden rounded-md border bg-zinc-950 transition-colors active:cursor-grabbing ${
+                          className={`flex cursor-grab flex-col overflow-hidden rounded-md border bg-zinc-950 transition-colors active:cursor-grabbing ${
                             dragOverImageId === img.id
                               ? 'border-white'
                               : 'border-white/[0.1] hover:border-white/25'
                           }`}
                         >
-                          <div className="relative aspect-video w-full">
+                          <div className="relative aspect-square w-full">
                             <Image
                               unoptimized
                               src={img.src}
@@ -580,17 +723,17 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                               className="object-cover"
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] px-2 py-1.5">
+                          <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] px-2 py-1">
                             <button
                               type="button"
-                              onClick={() => promoteToMain(img.id)}
+                              onClick={() => selectAsMain(img.id)}
                               className="font-mono text-[10px] text-zinc-400 transition-colors hover:text-white"
                             >
                               Make Main
                             </button>
                             <button
                               type="button"
-                              onClick={() => removeImage(img.id)}
+                              onClick={() => removeFromSecondary(img.id)}
                               className="font-mono text-[10px] text-zinc-500 transition-colors hover:text-red-300"
                             >
                               ×
@@ -604,8 +747,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
               </div>
             </section>
 
-            {/* 2, 3, 4: Editable Metadata Fields */}
-            <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+            {/* Right 40%: All Other Editable Fields */}
+            <div className="flex flex-col gap-6">
+              {/* 2, 3, 4: Editable Metadata Fields */}
+              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {/* 2. Name */}
                 <label className="flex flex-col gap-1.5">
@@ -751,21 +896,21 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex flex-col gap-2">
                     <input
                       id="download-link"
                       type="url"
                       value={downloadLink}
                       onChange={(event) => setDownloadLink(event.target.value)}
                       placeholder="https://download.modshaven.com/..."
-                      className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                     />
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => void handleCopyValue(downloadLink, 'download')}
                         disabled={!downloadLink}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {copiedField === 'download' ? 'Copied' : 'Copy'}
                       </button>
@@ -773,7 +918,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         type="button"
                         onClick={() => void handleUploadToR2()}
                         disabled={r2Uploading}
-                        className="h-9 rounded-md bg-white px-4 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="h-8 rounded-md bg-white px-4 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {r2Uploading
                           ? 'Uploading…'
@@ -803,21 +948,21 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex flex-col gap-2">
                     <input
                       id="vt-link"
                       type="url"
                       value={virustotalLink}
                       onChange={(event) => setVirustotalLink(event.target.value)}
                       placeholder="https://www.virustotal.com/gui/file/..."
-                      className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                     />
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => void handleCopyValue(virustotalLink, 'vt')}
                         disabled={!virustotalLink}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {copiedField === 'vt' ? 'Copied' : 'Copy'}
                       </button>
@@ -825,7 +970,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         type="button"
                         onClick={() => void handleScanVirusTotal()}
                         disabled={vtScanning}
-                        className="h-9 rounded-md border border-white/[0.2] bg-zinc-900 px-4 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="h-8 rounded-md border border-white/[0.2] bg-zinc-900 px-4 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {vtScanning ? 'Scanning…' : 'Scan VirusTotal'}
                       </button>
@@ -837,9 +982,167 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                 </div>
               </div>
             </section>
+            </div>
           </div>
         ) : null}
       </div>
+
+      {/* Select Images Modal */}
+      {imageModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select Mod Images"
+          onClick={() => setImageModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setModalDropActive(true);
+            }}
+            onDragLeave={() => setModalDropActive(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setModalDropActive(false);
+              addLocalFiles(event.dataTransfer.files, 'modal');
+            }}
+            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border bg-[#0a0a0a] transition-colors ${
+              modalDropActive ? 'border-white' : 'border-white/[0.15]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] px-5 py-4">
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  All Images ({allImages.length})
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Pick one Main image and any number of Secondary images, or drop custom
+                  images here.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-md border border-white/[0.14] bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/30 hover:text-white"
+                >
+                  + Add Custom Image
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImageModalOpen(false)}
+                  className="rounded-md bg-white px-3.5 py-1.5 text-xs font-medium text-black transition-colors hover:bg-zinc-200"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {allImages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.15] px-6 py-16 text-center">
+                  <p className="text-sm text-zinc-300">No images in this archive yet</p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Drop .png, .jpg, or .webp files here or click + Add Custom Image.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {allImages.map((img) => {
+                    const isMain = mainImageId === img.id;
+                    const secIndex = secondaryImageIds.indexOf(img.id);
+                    const isSecondary = secIndex >= 0;
+
+                    return (
+                      <div
+                        key={img.id}
+                        className={`flex flex-col overflow-hidden rounded-lg border bg-black transition-colors ${
+                          isMain
+                            ? 'border-white'
+                            : isSecondary
+                              ? 'border-sky-500/60'
+                              : 'border-white/[0.1]'
+                        }`}
+                      >
+                        <div className="relative aspect-square w-full bg-zinc-950">
+                          <Image
+                            unoptimized
+                            src={img.src}
+                            alt={img.label}
+                            fill
+                            className="object-cover"
+                          />
+                          <div className="absolute left-2 top-2 flex items-center gap-1.5">
+                            <span className="rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                              {img.source === 'zip' ? 'ZIP' : 'Custom'}
+                            </span>
+                            {isMain && (
+                              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-black">
+                                Main
+                              </span>
+                            )}
+                            {isSecondary && (
+                              <span className="rounded bg-sky-500/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-black">
+                                Secondary #{secIndex + 1}
+                              </span>
+                            )}
+                          </div>
+                          {img.source === 'local' && (
+                            <button
+                              type="button"
+                              onClick={() => deleteCustomImage(img.id)}
+                              title="Remove custom image"
+                              className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-zinc-300 hover:text-red-300"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col gap-2 border-t border-white/[0.08] p-2.5">
+                          <p
+                            className="truncate font-mono text-[11px] text-zinc-400"
+                            title={img.label}
+                          >
+                            {img.label}
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => selectAsMain(img.id)}
+                              className={`h-7 rounded text-xs font-medium transition-colors ${
+                                isMain
+                                  ? 'bg-white text-black'
+                                  : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                              }`}
+                            >
+                              {isMain ? 'Main ✓' : 'Set Main'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleSecondary(img.id)}
+                              className={`h-7 rounded text-xs font-medium transition-colors ${
+                                isSecondary
+                                  ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
+                                  : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                              }`}
+                            >
+                              {isSecondary ? 'Secondary ✓' : 'Secondary'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
