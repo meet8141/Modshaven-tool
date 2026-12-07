@@ -37,6 +37,7 @@ yarn-error.log*
 .vercel
 # development instruction file
 AGENT.md
+AGENT1.md
 prompt.md
 
 

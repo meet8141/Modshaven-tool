@@ -1,0 +1,54 @@
+import { NextResponse, connection } from 'next/server';
+import { getModFieldOptions, type ModFieldOptions } from '@/lib/db/options';
+import { getModDetailById } from '@/lib/mods/compare';
+import type { ModDetail } from '@/lib/mods/types';
+import { checkR2ObjectExists } from '@/lib/r2';
+
+export interface ModDetailResponse extends ModDetail {
+  fieldOptions: ModFieldOptions;
+  r2: {
+    exists: boolean;
+    publicUrl: string | null;
+    sizeBytes: number | null;
+  } | null;
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  await connection();
+
+  const { id } = await context.params;
+  if (!id || !/^[a-f0-9]{16}$/i.test(id)) {
+    return NextResponse.json({ error: 'Invalid mod ID.' }, { status: 400 });
+  }
+
+  try {
+    const detail = await getModDetailById(id.toLowerCase());
+    if (!detail) {
+      return NextResponse.json({ error: 'Mod archive not found.' }, { status: 404 });
+    }
+
+    const [fieldOptions, r2Status] = await Promise.all([
+      getModFieldOptions().catch((): ModFieldOptions => ({ categories: [], brands: [] })),
+      checkR2ObjectExists(detail.fileName).catch(() => null),
+    ]);
+
+    const payload: ModDetailResponse = {
+      ...detail,
+      fieldOptions,
+      r2: r2Status,
+    };
+
+    return NextResponse.json(payload, {
+      headers: {
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Failed to load mod details.';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
