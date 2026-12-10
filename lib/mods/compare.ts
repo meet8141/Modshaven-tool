@@ -7,9 +7,12 @@ import type { ModDetail, ModEntry, ScanModsOptions, ScanModsResult } from './typ
 export const DOWNLOAD_BASE_URL = 'https://download.modshaven.com';
 const EXPECTED_HOST = 'download.modshaven.com';
 
-export interface MissingModItem extends ModEntry {
+export interface ComparedModItem extends ModEntry {
   expectedDownloadLink: string;
+  inDatabase: boolean;
 }
+
+export type MissingModItem = ComparedModItem;
 
 export interface ModsComparisonResult {
   modsDir: string;
@@ -20,7 +23,8 @@ export interface ModsComparisonResult {
   totalInDatabase: number;
   matchedCount: number;
   missingCount: number;
-  missingMods: MissingModItem[];
+  missingMods: ComparedModItem[];
+  matchedMods: ComparedModItem[];
 }
 
 export interface CompareModsOptions extends ScanModsOptions {
@@ -108,18 +112,22 @@ export async function compareModsWithDatabase(
     }
   }
 
-  const missingMods: MissingModItem[] = [];
-  let matchedCount = 0;
+  const missingMods: ComparedModItem[] = [];
+  const matchedMods: ComparedModItem[] = [];
 
   for (const mod of scanResult.mods) {
     const localKey = mod.fileName.trim().toLowerCase();
-    if (dbKeySet.has(localKey)) {
-      matchedCount += 1;
+    const inDatabase = dbKeySet.has(localKey);
+    const item: ComparedModItem = {
+      ...mod,
+      expectedDownloadLink: buildExpectedDownloadLink(mod.fileName),
+      inDatabase,
+    };
+
+    if (inDatabase) {
+      matchedMods.push(item);
     } else {
-      missingMods.push({
-        ...mod,
-        expectedDownloadLink: buildExpectedDownloadLink(mod.fileName),
-      });
+      missingMods.push(item);
     }
   }
 
@@ -130,9 +138,10 @@ export async function compareModsWithDatabase(
     databaseName: dbResult.databaseName,
     totalLocalZips: scanResult.total,
     totalInDatabase: dbKeySet.size,
-    matchedCount,
+    matchedCount: matchedMods.length,
     missingCount: missingMods.length,
     missingMods,
+    matchedMods,
   };
 }
 

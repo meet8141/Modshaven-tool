@@ -1,10 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import {
-  HeadObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
+import { HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 
 export interface R2Config {
   endpoint: string;
@@ -118,49 +115,63 @@ export async function uploadFileToR2(options: {
   const total = fileStat.size;
   const stream = createReadStream(/*turbopackIgnore: true*/ options.filePath);
 
+  if (options.abortSignal?.aborted) {
+    stream.destroy();
+    throw new Error('Upload cancelled.');
+  }
+
+  const upload = new Upload({
+    client,
+    params: {
+      Bucket: config.bucketName,
+      Key: cleanKey,
+      Body: stream,
+      ContentType: options.contentType ?? 'application/zip',
+    },
+    queueSize: 3,
+    partSize: 5 * 1024 * 1024,
+    leavePartsOnError: false,
+  });
+
+  const onAbort = () => {
+    void upload.abort().catch(() => {});
+    stream.destroy();
+  };
+
   if (options.abortSignal) {
-    if (options.abortSignal.aborted) {
-      stream.destroy();
-      throw new Error('Upload cancelled.');
-    }
-    options.abortSignal.addEventListener(
-      'abort',
-      () => {
-        stream.destroy();
-      },
-      { once: true }
-    );
+    options.abortSignal.addEventListener('abort', onAbort, { once: true });
   }
 
   if (options.onProgress) {
-    let loaded = 0;
-    let lastEmitTime = 0;
+    options.onProgress({ loaded: 0, total, progress: 0 });
     let lastPercent = -1;
 
-    options.onProgress({ loaded: 0, total, progress: 0 });
+    upload.on('httpUploadProgress', (evt) => {
+      const loaded = evt.loaded ?? 0;
+      const effectiveTotal = evt.total ?? total;
+      const percent =
+        effectiveTotal > 0
+          ? Math.min(99, Math.floor((loaded / effectiveTotal) * 100))
+          : 0;
 
-    stream.on('data', (chunk: Buffer | string) => {
-      loaded += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
-      const rawPercent = total > 0 ? Math.min(99, Math.floor((loaded / total) * 100)) : 0;
-      const now = Date.now();
-      if (rawPercent > lastPercent || now - lastEmitTime >= 150) {
-        lastPercent = rawPercent;
-        lastEmitTime = now;
-        options.onProgress?.({ loaded, total, progress: rawPercent });
+      if (percent > lastPercent || loaded === effectiveTotal) {
+        lastPercent = percent;
+        options.onProgress?.({
+          loaded,
+          total: effectiveTotal,
+          progress: percent,
+        });
       }
     });
   }
 
-  await client.send(
-    new PutObjectCommand({
-      Bucket: config.bucketName,
-      Key: cleanKey,
-      Body: stream,
-      ContentLength: total,
-      ContentType: options.contentType ?? 'application/zip',
-    }),
-    options.abortSignal ? { abortSignal: options.abortSignal } : undefined
-  );
+  try {
+    await upload.done();
+  } finally {
+    if (options.abortSignal) {
+      options.abortSignal.removeEventListener('abort', onAbort);
+    }
+  }
 
   options.onProgress?.({ loaded: total, total, progress: 100 });
 

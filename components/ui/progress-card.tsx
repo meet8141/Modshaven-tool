@@ -3,7 +3,7 @@
 import * as React from "react";
 import { motion, type HTMLMotionProps } from "framer-motion";
 import { cva, type VariantProps } from "class-variance-authority";
-import { X, File, CheckCircle2 } from "lucide-react";
+import { X, UploadCloud, CheckCircle2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
@@ -43,8 +43,14 @@ export interface UploadProgressCardProps
   fileSize: number;
   /** The upload progress percentage (0-100). */
   progress: number;
-  /** A ReactNode to display as the file icon. */
+  /** Optional custom left-side detail text (defaults to upload byte progress). */
+  detailText?: string;
+  /** Optional custom right-side status text (defaults to percentage / status). */
+  statusText?: string;
+  /** A ReactNode to display while in progress. */
   icon?: React.ReactNode;
+  /** A ReactNode to display when complete. */
+  completeIcon?: React.ReactNode;
   /** Callback function invoked when the cancel button is clicked. */
   onCancel: () => void;
 }
@@ -52,68 +58,85 @@ export interface UploadProgressCardProps
 const UploadProgressCard = React.forwardRef<
   HTMLDivElement,
   UploadProgressCardProps
->(({ className, status, fileName, fileSize, progress, icon, onCancel, ...props }, ref) => {
-  const clampedProgress = Math.max(0, Math.min(100, progress));
-  const uploadedSize = (fileSize * clampedProgress) / 100;
-  const isComplete = status === "complete" || clampedProgress >= 100;
+>(
+  (
+    {
+      className,
+      status,
+      fileName,
+      fileSize,
+      progress,
+      detailText,
+      statusText,
+      icon,
+      completeIcon,
+      onCancel,
+      ...props
+    },
+    ref
+  ) => {
+    const clampedProgress = Math.max(0, Math.min(100, progress));
+    const uploadedSize = (fileSize * clampedProgress) / 100;
+    const isComplete = status === "complete" || clampedProgress >= 100;
 
-  return (
-    <motion.div
-      ref={ref}
-      className={cn(cardVariants({ status }), className)}
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, transition: { duration: 0.2 } }}
-      transition={{ duration: 0.3, ease: "easeInOut" }}
-      {...props}
-    >
-      {/* File Icon */}
-      <div className="shrink-0 text-muted-foreground">
-        {isComplete ? (
-          <CheckCircle2 className="h-8 w-8 text-green-500" />
-        ) : (
-          icon || <File className="h-8 w-8" />
-        )}
-      </div>
+    return (
+      <motion.div
+        ref={ref}
+        className={cn(cardVariants({ status }), className)}
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, transition: { duration: 0.2 } }}
+        transition={{ duration: 0.3, ease: "easeInOut" }}
+        {...props}
+      >
+        {/* Status Icon */}
+        <div className="shrink-0 text-muted-foreground">
+          {isComplete
+            ? completeIcon || <CheckCircle2 className="h-8 w-8 text-green-500" />
+            : icon || <UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
+        </div>
 
-      {/* File Details & Progress Bar */}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{fileName}</p>
-        <div className="mt-2 space-y-1">
-          <Progress value={clampedProgress} className="h-2" />
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>
-              {isComplete
-                ? formatFileSize(fileSize)
-                : `${formatFileSize(uploadedSize)} of ${formatFileSize(fileSize)}`}
-            </span>
-            <span>
-              {status === "error"
-                ? "Failed"
-                : isComplete
-                  ? "Complete"
-                  : `${Math.round(clampedProgress)}%`}
-            </span>
+        {/* File Details & Progress Bar */}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{fileName}</p>
+          <div className="mt-2 space-y-1">
+            <Progress value={clampedProgress} className="h-2" />
+            <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+              <span className="truncate">
+                {detailText ??
+                  (isComplete
+                    ? `Uploaded ${formatFileSize(fileSize)}`
+                    : `Uploading ${formatFileSize(uploadedSize)} of ${formatFileSize(fileSize)}`)}
+              </span>
+              <span className="shrink-0">
+                {statusText ??
+                  (status === "error"
+                    ? "Upload failed"
+                    : isComplete
+                      ? "Uploaded to R2"
+                      : `${Math.round(clampedProgress)}%`)}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Cancel Button */}
-      {!isComplete && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 shrink-0"
-          onClick={onCancel}
-          aria-label="Cancel upload"
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      )}
-    </motion.div>
-  );
-});
+        {/* Cancel Button */}
+        {!isComplete && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
+            onClick={onCancel}
+            aria-label="Cancel operation"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        )}
+      </motion.div>
+    );
+  }
+);
 UploadProgressCard.displayName = "UploadProgressCard";
 
 export { UploadProgressCard };

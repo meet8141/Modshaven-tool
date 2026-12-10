@@ -9,7 +9,7 @@ import {
   extractFileKeyFromDownloadLink,
   getModDetailById,
 } from '../lib/mods/compare';
-import { buildModId, scanModsDirectory } from '../lib/mods/scanner';
+import { buildModId, deleteLocalModById, scanModsDirectory } from '../lib/mods/scanner';
 import { buildR2PublicUrl } from '../lib/r2';
 import { buildVirusTotalGuiUrl } from '../lib/virustotal';
 
@@ -148,10 +148,14 @@ test('compareModsWithDatabase returns only mods missing from MongoDB', async () 
     assert.equal(result.missingCount, 1);
     assert.equal(result.missingMods.length, 1);
     assert.equal(result.missingMods[0].fileName, 'missing_mod.zip');
+    assert.equal(result.missingMods[0].inDatabase, false);
     assert.equal(
       result.missingMods[0].expectedDownloadLink,
       'https://download.modshaven.com/missing_mod.zip'
     );
+    assert.equal(result.matchedMods.length, 1);
+    assert.equal(result.matchedMods[0].fileName, 'already_in_db.zip');
+    assert.equal(result.matchedMods[0].inDatabase, true);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
@@ -259,6 +263,29 @@ test('getModDetailById leaves extractedTitle/author/brand/description null when 
       buildVirusTotalGuiUrl('abc123'),
       'https://www.virustotal.com/gui/file/abc123'
     );
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('deleteLocalModById deletes only the targeted local .zip file', async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'modshaven-delete-'));
+  try {
+    const zipBuffer = buildMinimalZip([{ name: 'info.json', content: '{}' }]);
+    await writeFile(path.join(tempDir, 'keep_me.zip'), zipBuffer);
+    await writeFile(path.join(tempDir, 'delete_me.zip'), zipBuffer);
+
+    const targetId = buildModId('delete_me.zip');
+    const deleted = await deleteLocalModById(targetId, { modsDir: tempDir });
+    assert.ok(deleted);
+    assert.equal(deleted.fileName, 'delete_me.zip');
+
+    const after = await scanModsDirectory({ modsDir: tempDir });
+    assert.equal(after.total, 1);
+    assert.equal(after.mods[0].fileName, 'keep_me.zip');
+
+    const secondAttempt = await deleteLocalModById(targetId, { modsDir: tempDir });
+    assert.equal(secondAttempt, null);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

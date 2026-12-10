@@ -21,6 +21,15 @@ export interface VirusTotalScanResult {
   stats?: VirusTotalStats;
 }
 
+export type VirusTotalStage = 'hashing' | 'lookup' | 'uploading' | 'complete';
+
+export interface VirusTotalProgressEvent {
+  stage: VirusTotalStage;
+  progress: number;
+  loaded: number;
+  total: number;
+}
+
 function getVirusTotalApiKey(): string {
   const key = process.env.VIRUSTOTAL_API_KEY?.trim();
   if (!key) {
@@ -34,22 +43,66 @@ export function buildVirusTotalGuiUrl(sha256: string): string {
 }
 
 export async function computeFileSha256(
-  filePath: string
+  filePath: string,
+  options: {
+    abortSignal?: AbortSignal;
+    onProgress?: (loaded: number, total: number) => void;
+  } = {}
 ): Promise<{ sha256: string; sizeBytes: number }> {
   const fileStat = await stat(/*turbopackIgnore: true*/ filePath);
+  const total = fileStat.size;
+
+  if (options.abortSignal?.aborted) {
+    throw new Error('Scan cancelled.');
+  }
 
   const sha256 = await new Promise<string>((resolve, reject) => {
     const hash = createHash('sha256');
     const stream = createReadStream(/*turbopackIgnore: true*/ filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', reject);
-    stream.on('end', () => resolve(hash.digest('hex')));
+    let loaded = 0;
+    let lastEmitTime = 0;
+
+    const onAbort = () => {
+      stream.destroy();
+      reject(new Error('Scan cancelled.'));
+    };
+
+    if (options.abortSignal) {
+      options.abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    stream.on('data', (chunk: Buffer | string) => {
+      hash.update(chunk);
+      if (options.onProgress) {
+        loaded += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
+        const now = Date.now();
+        if (now - lastEmitTime >= 120 || loaded >= total) {
+          lastEmitTime = now;
+          options.onProgress(loaded, total);
+        }
+      }
+    });
+    stream.on('error', (err) => {
+      if (options.abortSignal) {
+        options.abortSignal.removeEventListener('abort', onAbort);
+      }
+      reject(err);
+    });
+    stream.on('end', () => {
+      if (options.abortSignal) {
+        options.abortSignal.removeEventListener('abort', onAbort);
+      }
+      resolve(hash.digest('hex'));
+    });
   });
 
-  return { sha256, sizeBytes: fileStat.size };
+  return { sha256, sizeBytes: total };
 }
 
-export async function lookupVirusTotalByHash(sha256: string): Promise<{
+export async function lookupVirusTotalByHash(
+  sha256: string,
+  abortSignal?: AbortSignal
+): Promise<{
   found: boolean;
   sha256: string;
   link: string | null;
@@ -61,6 +114,7 @@ export async function lookupVirusTotalByHash(sha256: string): Promise<{
       'x-apikey': apiKey,
     },
     cache: 'no-store',
+    signal: abortSignal,
   });
 
   if (response.status === 404) {
@@ -100,13 +154,51 @@ export async function lookupVirusTotalByHash(sha256: string): Promise<{
 
 export async function scanFileOnVirusTotal(
   filePath: string,
-  fileName: string
+  fileName: string,
+  options: {
+    abortSignal?: AbortSignal;
+    onProgress?: (event: VirusTotalProgressEvent) => void;
+  } = {}
 ): Promise<VirusTotalScanResult> {
   const apiKey = getVirusTotalApiKey();
-  const { sha256, sizeBytes } = await computeFileSha256(filePath);
 
-  const existing = await lookupVirusTotalByHash(sha256);
+  const fileStat = await stat(/*turbopackIgnore: true*/ filePath);
+  const totalBytes = fileStat.size;
+  options.onProgress?.({
+    stage: 'hashing',
+    progress: 2,
+    loaded: 0,
+    total: totalBytes,
+  });
+
+  const { sha256, sizeBytes } = await computeFileSha256(filePath, {
+    abortSignal: options.abortSignal,
+    onProgress: (loaded, total) => {
+      const hashPercent = total > 0 ? Math.round((loaded / total) * 40) : 40;
+      options.onProgress?.({
+        stage: 'hashing',
+        progress: Math.max(2, Math.min(40, hashPercent)),
+        loaded,
+        total,
+      });
+    },
+  });
+
+  options.onProgress?.({
+    stage: 'lookup',
+    progress: 50,
+    loaded: sizeBytes,
+    total: sizeBytes,
+  });
+
+  const existing = await lookupVirusTotalByHash(sha256, options.abortSignal);
   if (existing.found && existing.link) {
+    options.onProgress?.({
+      stage: 'complete',
+      progress: 100,
+      loaded: sizeBytes,
+      total: sizeBytes,
+    });
     return {
       status: 'existing',
       sha256,
@@ -121,6 +213,13 @@ export async function scanFileOnVirusTotal(
     );
   }
 
+  options.onProgress?.({
+    stage: 'uploading',
+    progress: 65,
+    loaded: sizeBytes,
+    total: sizeBytes,
+  });
+
   let uploadUrl = `${VT_BASE_URL}/files`;
   if (sizeBytes > VT_DIRECT_UPLOAD_LIMIT) {
     const urlResponse = await fetch(`${VT_BASE_URL}/files/upload_url`, {
@@ -128,6 +227,7 @@ export async function scanFileOnVirusTotal(
         'x-apikey': apiKey,
       },
       cache: 'no-store',
+      signal: options.abortSignal,
     });
     if (!urlResponse.ok) {
       const text = await urlResponse.text();
@@ -139,6 +239,13 @@ export async function scanFileOnVirusTotal(
     }
     uploadUrl = urlPayload.data;
   }
+
+  options.onProgress?.({
+    stage: 'uploading',
+    progress: 80,
+    loaded: sizeBytes,
+    total: sizeBytes,
+  });
 
   const blob = await openAsBlob(/*turbopackIgnore: true*/ filePath, {
     type: 'application/zip',
@@ -152,6 +259,7 @@ export async function scanFileOnVirusTotal(
       'x-apikey': apiKey,
     },
     body: formData,
+    signal: options.abortSignal,
   });
 
   if (!uploadResponse.ok) {
@@ -163,6 +271,13 @@ export async function scanFileOnVirusTotal(
     data?: { id?: string };
   };
 
+  options.onProgress?.({
+    stage: 'complete',
+    progress: 100,
+    loaded: sizeBytes,
+    total: sizeBytes,
+  });
+
   return {
     status: 'queued',
     sha256,
@@ -170,4 +285,3 @@ export async function scanFileOnVirusTotal(
     analysisId: uploadPayload.data?.id,
   };
 }
-

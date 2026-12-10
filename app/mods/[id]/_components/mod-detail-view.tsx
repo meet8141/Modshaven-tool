@@ -1,9 +1,10 @@
 'use client';
 
 import { AnimatePresence } from 'framer-motion';
-import { FileArchive } from 'lucide-react';
+import { Shield, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   use,
   useCallback,
@@ -16,7 +17,7 @@ import {
 import type { ModDetailResponse } from '@/app/api/mods/[id]/route';
 import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
-import type { VirusTotalScanResult } from '@/lib/virustotal';
+import type { VirusTotalScanResult, VirusTotalStage } from '@/lib/virustotal';
 
 interface ModImageItem {
   id: string;
@@ -54,12 +55,49 @@ function mergeOptions(dbOptions: string[], initialValue: string): string[] {
   return Array.from(seen.values());
 }
 
+async function readNdjsonStream<T>(
+  response: Response,
+  onEvent: (event: T) => void
+): Promise<void> {
+  if (!response.body) {
+    throw new Error('Streaming response body unavailable.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      onEvent(JSON.parse(trimmed) as T);
+    }
+  }
+
+  const trailing = buffer.trim();
+  if (trailing) {
+    onEvent(JSON.parse(trailing) as T);
+  }
+}
+
 export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
 
   const [detail, setDetail] = useState<ModDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Editable form state (empty if info is absent)
   const [allImages, setAllImages] = useState<ModImageItem[]>([]);
@@ -93,6 +131,11 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   >(null);
   const [r2Error, setR2Error] = useState<string | null>(null);
   const [vtScanning, setVtScanning] = useState(false);
+  const [vtProgress, setVtProgress] = useState(0);
+  const [vtScanStatus, setVtScanStatus] = useState<
+    'uploading' | 'complete' | 'error' | null
+  >(null);
+  const [vtStage, setVtStage] = useState<VirusTotalStage | null>(null);
   const [vtResult, setVtResult] = useState<VirusTotalScanResult | null>(null);
   const [vtError, setVtError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<'download' | 'vt' | null>(null);
@@ -100,11 +143,13 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const r2AbortRef = useRef<AbortController | null>(null);
+  const vtAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const urls = objectUrlsRef.current;
     return () => {
       r2AbortRef.current?.abort();
+      vtAbortRef.current?.abort();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
@@ -155,6 +200,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
     setVirustotalLink('');
     setVtResult(null);
+    setVtProgress(0);
+    setVtScanStatus(null);
+    setVtStage(null);
     setR2Error(null);
     setR2Progress(0);
     setR2UploadStatus(null);
@@ -416,44 +464,25 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
         throw new Error(payload.error || `R2 upload failed (${response.status})`);
       }
 
-      if (!response.body) {
-        throw new Error('Streaming response body unavailable.');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
       let completedUrl: string | null = null;
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          const event = JSON.parse(trimmed) as
-            | { type: 'progress'; loaded: number; total: number; progress: number }
-            | { type: 'complete'; publicUrl: string }
-            | { type: 'error'; error: string };
-
-          if (event.type === 'progress') {
-            setR2Progress(event.progress);
-          } else if (event.type === 'complete') {
-            completedUrl = event.publicUrl;
-            setR2Progress(100);
-            setR2UploadStatus('complete');
-            setDownloadLink(event.publicUrl);
-            setR2Uploaded(true);
-          } else if (event.type === 'error') {
-            throw new Error(event.error);
-          }
+      await readNdjsonStream<
+        | { type: 'progress'; loaded: number; total: number; progress: number }
+        | { type: 'complete'; publicUrl: string }
+        | { type: 'error'; error: string }
+      >(response, (event) => {
+        if (event.type === 'progress') {
+          setR2Progress(event.progress);
+        } else if (event.type === 'complete') {
+          completedUrl = event.publicUrl;
+          setR2Progress(100);
+          setR2UploadStatus('complete');
+          setDownloadLink(event.publicUrl);
+          setR2Uploaded(true);
+        } else if (event.type === 'error') {
+          throw new Error(event.error);
         }
-      }
+      });
 
       if (!completedUrl && !controller.signal.aborted) {
         throw new Error('R2 upload did not complete.');
@@ -483,27 +512,102 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
   async function handleScanVirusTotal() {
     if (!detail) return;
+    vtAbortRef.current?.abort();
+    const controller = new AbortController();
+    vtAbortRef.current = controller;
+
     setVtScanning(true);
     setVtError(null);
+    setVtResult(null);
+    setVtProgress(0);
+    setVtStage('hashing');
+    setVtScanStatus('uploading');
+
     try {
       const response = await fetch(
-        `/api/mods/${encodeURIComponent(detail.id)}/virustotal`,
-        { method: 'POST' }
+        `/api/mods/${encodeURIComponent(detail.id)}/virustotal?stream=1`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+        }
       );
-      const payload = (await response.json()) as VirusTotalScanResult & {
-        error?: string;
-      };
-      if (!response.ok || !payload.link) {
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
         throw new Error(payload.error || `VirusTotal scan failed (${response.status})`);
       }
-      setVirustotalLink(payload.link);
-      setVtResult(payload);
+
+      let completed = false;
+
+      await readNdjsonStream<
+        | { type: 'progress'; stage: VirusTotalStage; progress: number }
+        | ({ type: 'complete' } & VirusTotalScanResult)
+        | { type: 'error'; error: string }
+      >(response, (event) => {
+        if (event.type === 'progress') {
+          setVtStage(event.stage);
+          setVtProgress(event.progress);
+        } else if (event.type === 'complete') {
+          completed = true;
+          setVtStage('complete');
+          setVtProgress(100);
+          setVtScanStatus('complete');
+          setVirustotalLink(event.link);
+          setVtResult(event);
+        } else if (event.type === 'error') {
+          throw new Error(event.error);
+        }
+      });
+
+      if (!completed && !controller.signal.aborted) {
+        throw new Error('VirusTotal scan did not complete.');
+      }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        setVtScanStatus(null);
+        setVtStage(null);
+        setVtProgress(0);
+        return;
+      }
+      setVtScanStatus('error');
       setVtError(
         err instanceof Error ? err.message : 'Failed to scan mod on VirusTotal.'
       );
     } finally {
+      if (vtAbortRef.current === controller) {
+        vtAbortRef.current = null;
+      }
       setVtScanning(false);
+    }
+  }
+
+  function handleCancelVtScan() {
+    vtAbortRef.current?.abort();
+    setVtScanning(false);
+    setVtScanStatus(null);
+    setVtStage(null);
+    setVtProgress(0);
+  }
+
+  async function handleConfirmDelete() {
+    if (!detail) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const response = await fetch(`/api/mods/${encodeURIComponent(detail.id)}`, {
+        method: 'DELETE',
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error || `Delete failed (${response.status})`);
+      }
+      router.push('/');
+      router.refresh();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete local file.');
+      setDeleting(false);
     }
   }
 
@@ -562,6 +666,17 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   Not in DB
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-red-500/25 bg-red-950/20 px-2.5 py-1 font-mono text-[11px] text-red-300 transition-colors hover:border-red-500/50 hover:bg-red-950/40"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Delete Local</span>
+              </button>
             </div>
           )}
         </header>
@@ -1017,7 +1132,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         status={r2UploadStatus}
                         onCancel={handleCancelR2Upload}
                         className="mt-2 max-w-none bg-black"
-                        icon={<FileArchive className="h-8 w-8 text-zinc-400" />}
+                        icon={<UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
                       />
                     )}
                   </AnimatePresence>
@@ -1069,6 +1184,43 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                       </button>
                     </div>
                   </div>
+                  <AnimatePresence>
+                    {vtScanStatus !== null && (
+                      <UploadProgressCard
+                        key="vt-scan-progress"
+                        fileName={detail.fileName}
+                        fileSize={detail.sizeBytes}
+                        progress={vtProgress}
+                        status={vtScanStatus}
+                        detailText={
+                          vtScanStatus === 'error'
+                            ? 'VirusTotal scan failed'
+                            : vtResult
+                              ? vtResult.status === 'existing' && vtResult.stats
+                                ? `${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
+                                : 'Scan queued on VirusTotal'
+                              : vtStage === 'lookup'
+                                ? 'Checking VirusTotal database…'
+                                : vtStage === 'uploading'
+                                  ? 'Uploading archive to VirusTotal…'
+                                  : 'Computing SHA-256 hash…'
+                        }
+                        statusText={
+                          vtScanStatus === 'error'
+                            ? 'Failed'
+                            : vtScanStatus === 'complete'
+                              ? vtResult?.status === 'existing'
+                                ? 'Report ready'
+                                : 'Queued'
+                              : `${Math.round(vtProgress)}%`
+                        }
+                        onCancel={handleCancelVtScan}
+                        className="mt-2 max-w-none bg-black"
+                        icon={<Shield className="h-8 w-8 animate-pulse text-emerald-400" />}
+                        completeIcon={<ShieldCheck className="h-8 w-8 text-emerald-400" />}
+                      />
+                    )}
+                  </AnimatePresence>
                   {vtError && (
                     <p className="font-mono text-xs text-red-300">{vtError}</p>
                   )}
@@ -1232,6 +1384,61 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Local Delete Modal */}
+      {deleteOpen && detail && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm local file deletion"
+          onClick={() => {
+            if (!deleting) {
+              setDeleteOpen(false);
+              setDeleteError(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-white/[0.15] bg-[#0a0a0a] p-5"
+          >
+            <h2 className="text-sm font-semibold text-white">Delete local mod file?</h2>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              This permanently removes{' '}
+              <code className="font-mono text-zinc-200">{detail.fileName}</code> from{' '}
+              <code className="font-mono text-zinc-300">{detail.modsDir}</code>. MongoDB
+              records will not be modified.
+            </p>
+
+            {deleteError && (
+              <p className="mt-3 font-mono text-xs text-red-300">{deleteError}</p>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setDeleteOpen(false);
+                  setDeleteError(null);
+                }}
+                className="h-8 rounded-md border border-white/[0.14] bg-black px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="h-8 rounded-md bg-red-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting…' : 'Delete Local File'}
+              </button>
             </div>
           </div>
         </div>

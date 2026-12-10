@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
   extractAllInfoJsonFromArchive,
@@ -287,5 +287,32 @@ export async function getModById(
     status: 'unprocessed',
     info: extracted.info,
     warnings: extracted.warnings,
+  };
+}
+
+/**
+ * Deletes a single local .zip mod archive from MODS_DIR by its deterministic ID.
+ */
+export async function deleteLocalModById(
+  id: string,
+  options: ScanModsOptions = {}
+): Promise<{ id: string; fileName: string; filePath: string } | null> {
+  const match = await findModFileById(id, options);
+  if (!match) return null;
+
+  const resolvedDir = path.resolve(match.modsDir);
+  const resolvedFile = path.resolve(match.filePath);
+  if (
+    path.dirname(resolvedFile) !== resolvedDir ||
+    !match.fileName.toLowerCase().endsWith('.zip')
+  ) {
+    throw new Error('Refusing to delete path outside configured MODS_DIR.');
+  }
+
+  await unlink(/*turbopackIgnore: true*/ resolvedFile);
+  return {
+    id,
+    fileName: match.fileName,
+    filePath: resolvedFile,
   };
 }
