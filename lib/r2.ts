@@ -107,28 +107,67 @@ export async function uploadFileToR2(options: {
   key: string;
   filePath: string;
   contentType?: string;
+  abortSignal?: AbortSignal;
+  onProgress?: (info: { loaded: number; total: number; progress: number }) => void;
 }): Promise<{ key: string; publicUrl: string; sizeBytes: number }> {
   const config = getR2Config();
   const client = getR2Client(config);
   const cleanKey = options.key.replace(/^\/+/, '');
 
   const fileStat = await stat(/*turbopackIgnore: true*/ options.filePath);
+  const total = fileStat.size;
   const stream = createReadStream(/*turbopackIgnore: true*/ options.filePath);
+
+  if (options.abortSignal) {
+    if (options.abortSignal.aborted) {
+      stream.destroy();
+      throw new Error('Upload cancelled.');
+    }
+    options.abortSignal.addEventListener(
+      'abort',
+      () => {
+        stream.destroy();
+      },
+      { once: true }
+    );
+  }
+
+  if (options.onProgress) {
+    let loaded = 0;
+    let lastEmitTime = 0;
+    let lastPercent = -1;
+
+    options.onProgress({ loaded: 0, total, progress: 0 });
+
+    stream.on('data', (chunk: Buffer | string) => {
+      loaded += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
+      const rawPercent = total > 0 ? Math.min(99, Math.floor((loaded / total) * 100)) : 0;
+      const now = Date.now();
+      if (rawPercent > lastPercent || now - lastEmitTime >= 150) {
+        lastPercent = rawPercent;
+        lastEmitTime = now;
+        options.onProgress?.({ loaded, total, progress: rawPercent });
+      }
+    });
+  }
 
   await client.send(
     new PutObjectCommand({
       Bucket: config.bucketName,
       Key: cleanKey,
       Body: stream,
-      ContentLength: fileStat.size,
+      ContentLength: total,
       ContentType: options.contentType ?? 'application/zip',
-    })
+    }),
+    options.abortSignal ? { abortSignal: options.abortSignal } : undefined
   );
+
+  options.onProgress?.({ loaded: total, total, progress: 100 });
 
   return {
     key: cleanKey,
     publicUrl: buildR2PublicUrl(cleanKey, config.publicUrl),
-    sizeBytes: fileStat.size,
+    sizeBytes: total,
   };
 }
 

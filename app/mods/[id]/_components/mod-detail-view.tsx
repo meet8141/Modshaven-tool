@@ -1,5 +1,7 @@
 'use client';
 
+import { AnimatePresence } from 'framer-motion';
+import { FileArchive } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -12,6 +14,7 @@ import {
   type DragEvent,
 } from 'react';
 import type { ModDetailResponse } from '@/app/api/mods/[id]/route';
+import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
 import type { VirusTotalScanResult } from '@/lib/virustotal';
 
@@ -84,6 +87,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   // Direct R2 & VirusTotal states
   const [r2Uploaded, setR2Uploaded] = useState(false);
   const [r2Uploading, setR2Uploading] = useState(false);
+  const [r2Progress, setR2Progress] = useState(0);
+  const [r2UploadStatus, setR2UploadStatus] = useState<
+    'uploading' | 'complete' | 'error' | null
+  >(null);
   const [r2Error, setR2Error] = useState<string | null>(null);
   const [vtScanning, setVtScanning] = useState(false);
   const [vtResult, setVtResult] = useState<VirusTotalScanResult | null>(null);
@@ -92,10 +99,12 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
+  const r2AbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const urls = objectUrlsRef.current;
     return () => {
+      r2AbortRef.current?.abort();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
@@ -147,6 +156,8 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     setVirustotalLink('');
     setVtResult(null);
     setR2Error(null);
+    setR2Progress(0);
+    setR2UploadStatus(null);
     setVtError(null);
   }, []);
 
@@ -380,26 +391,94 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
   async function handleUploadToR2() {
     if (!detail) return;
+    r2AbortRef.current?.abort();
+    const controller = new AbortController();
+    r2AbortRef.current = controller;
+
     setR2Uploading(true);
     setR2Error(null);
+    setR2Progress(0);
+    setR2UploadStatus('uploading');
+
     try {
-      const response = await fetch(`/api/mods/${encodeURIComponent(detail.id)}/r2`, {
-        method: 'POST',
-      });
-      const payload = (await response.json()) as {
-        publicUrl?: string;
-        error?: string;
-      };
-      if (!response.ok || !payload.publicUrl) {
+      const response = await fetch(
+        `/api/mods/${encodeURIComponent(detail.id)}/r2?stream=1`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
         throw new Error(payload.error || `R2 upload failed (${response.status})`);
       }
-      setDownloadLink(payload.publicUrl);
-      setR2Uploaded(true);
+
+      if (!response.body) {
+        throw new Error('Streaming response body unavailable.');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let completedUrl: string | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const event = JSON.parse(trimmed) as
+            | { type: 'progress'; loaded: number; total: number; progress: number }
+            | { type: 'complete'; publicUrl: string }
+            | { type: 'error'; error: string };
+
+          if (event.type === 'progress') {
+            setR2Progress(event.progress);
+          } else if (event.type === 'complete') {
+            completedUrl = event.publicUrl;
+            setR2Progress(100);
+            setR2UploadStatus('complete');
+            setDownloadLink(event.publicUrl);
+            setR2Uploaded(true);
+          } else if (event.type === 'error') {
+            throw new Error(event.error);
+          }
+        }
+      }
+
+      if (!completedUrl && !controller.signal.aborted) {
+        throw new Error('R2 upload did not complete.');
+      }
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        setR2UploadStatus(null);
+        setR2Progress(0);
+        return;
+      }
+      setR2UploadStatus('error');
       setR2Error(err instanceof Error ? err.message : 'Failed to upload to R2.');
     } finally {
+      if (r2AbortRef.current === controller) {
+        r2AbortRef.current = null;
+      }
       setR2Uploading(false);
     }
+  }
+
+  function handleCancelR2Upload() {
+    r2AbortRef.current?.abort();
+    setR2Uploading(false);
+    setR2UploadStatus(null);
+    setR2Progress(0);
   }
 
   async function handleScanVirusTotal() {
@@ -928,6 +1007,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                       </button>
                     </div>
                   </div>
+                  <AnimatePresence>
+                    {r2UploadStatus !== null && (
+                      <UploadProgressCard
+                        key="r2-upload-progress"
+                        fileName={detail.fileName}
+                        fileSize={detail.sizeBytes}
+                        progress={r2Progress}
+                        status={r2UploadStatus}
+                        onCancel={handleCancelR2Upload}
+                        className="mt-2 max-w-none bg-black"
+                        icon={<FileArchive className="h-8 w-8 text-zinc-400" />}
+                      />
+                    )}
+                  </AnimatePresence>
                   {r2Error && (
                     <p className="font-mono text-xs text-red-300">{r2Error}</p>
                   )}
