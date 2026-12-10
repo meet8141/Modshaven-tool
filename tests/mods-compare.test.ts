@@ -4,12 +4,27 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  buildDescriptionPrompt,
+  generateModDescriptionWithGemini,
+  getConfiguredGeminiModels,
+  getGeminiApiKeys,
+  MASTER_DESCRIPTION_PROMPT,
+  resetGeminiRoundRobinCursor,
+  sanitizeGeneratedDescription,
+  summarizeZipForPrompt,
+} from '../lib/gemini';
+import {
   buildExpectedDownloadLink,
   compareModsWithDatabase,
   extractFileKeyFromDownloadLink,
   getModDetailById,
 } from '../lib/mods/compare';
-import { buildModId, deleteLocalModById, scanModsDirectory } from '../lib/mods/scanner';
+import {
+  buildModId,
+  deleteLocalModById,
+  deleteLocalModsByIds,
+  scanModsDirectory,
+} from '../lib/mods/scanner';
 import { buildR2PublicUrl } from '../lib/r2';
 import { buildVirusTotalGuiUrl } from '../lib/virustotal';
 
@@ -288,5 +303,157 @@ test('deleteLocalModById deletes only the targeted local .zip file', async () =>
     assert.equal(secondAttempt, null);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('deleteLocalModsByIds deletes multiple selected .zip files at once', async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'modshaven-bulk-delete-'));
+  try {
+    const zipBuffer = buildMinimalZip([{ name: 'info.json', content: '{}' }]);
+    await writeFile(path.join(tempDir, 'a.zip'), zipBuffer);
+    await writeFile(path.join(tempDir, 'b.zip'), zipBuffer);
+    await writeFile(path.join(tempDir, 'c.zip'), zipBuffer);
+
+    const idA = buildModId('a.zip');
+    const idC = buildModId('c.zip');
+    const missingId = buildModId('nonexistent.zip');
+
+    const res = await deleteLocalModsByIds([idA, idC, missingId], { modsDir: tempDir });
+    assert.equal(res.deleted.length, 2);
+    assert.deepEqual(
+      res.deleted.map((d) => d.fileName).sort(),
+      ['a.zip', 'c.zip']
+    );
+    assert.deepEqual(res.notFoundIds, [missingId]);
+
+    const after = await scanModsDirectory({ modsDir: tempDir });
+    assert.equal(after.total, 1);
+    assert.equal(after.mods[0].fileName, 'b.zip');
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('getConfiguredGeminiModels parses comma-separated models from env and summarizes zip', () => {
+  const prevModels = process.env.GEMINI_MODELS;
+  const prevModel = process.env.GEMINI_MODEL;
+  try {
+    process.env.GEMINI_MODELS = 'gemini-2.5-flash, models/gemini-2.5-pro, gemini-2.5-flash';
+    delete process.env.GEMINI_MODEL;
+    assert.deepEqual(getConfiguredGeminiModels(), [
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
+    ]);
+
+    const summary = summarizeZipForPrompt([
+      {
+        fileName: 'vehicles/etk800/sport.pc',
+        compressionMethod: 0,
+        compressedSize: 10,
+        uncompressedSize: 10,
+        localHeaderOffset: 0,
+        isDirectory: false,
+      },
+      {
+        fileName: 'levels/west_coast/info.json',
+        compressionMethod: 0,
+        compressedSize: 10,
+        uncompressedSize: 10,
+        localHeaderOffset: 0,
+        isDirectory: false,
+      },
+    ]);
+    assert.deepEqual(summary.configs, ['sport']);
+    assert.deepEqual(summary.vehicleFolders, ['etk800']);
+    assert.deepEqual(summary.levelFolders, ['west_coast']);
+
+    const prompt = buildDescriptionPrompt({
+      fileName: 'etk800.zip',
+      sizeBytes: 1048576,
+      name: 'ETK 800',
+      author: 'Modder',
+      category: 'Cars',
+      brand: 'ETK',
+      infoFiles: [],
+      zipEntries: [],
+    });
+    assert.ok(prompt.includes('etk800.zip'));
+    assert.ok(prompt.includes('ETK 800'));
+    assert.ok(MASTER_DESCRIPTION_PROMPT.includes('EXACTLY 30 words'));
+    assert.ok(MASTER_DESCRIPTION_PROMPT.includes('ModsHaven'));
+    assert.ok(MASTER_DESCRIPTION_PROMPT.includes('NEVER use "#"'));
+    assert.equal(
+      sanitizeGeneratedDescription('#Heading **Bold** #BeamNG on ModsHaven'),
+      'Heading Bold BeamNG on ModsHaven'
+    );
+  } finally {
+    if (prevModels === undefined) delete process.env.GEMINI_MODELS;
+    else process.env.GEMINI_MODELS = prevModels;
+    if (prevModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = prevModel;
+  }
+});
+
+test('generateModDescriptionWithGemini rotates API keys round-robin and fails over on 429', async () => {
+  const prevKeys = process.env.GEMINI_API_KEY;
+  const prevModels = process.env.GEMINI_MODELS;
+  try {
+    process.env.GEMINI_API_KEY = 'key-1, key-2, key-3, key-1';
+    process.env.GEMINI_MODELS = 'gemini-2.5-flash';
+    resetGeminiRoundRobinCursor();
+
+    assert.deepEqual(getGeminiApiKeys(), ['key-1', 'key-2', 'key-3']);
+
+    const usedKeys: string[] = [];
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      const key = headers['x-goog-api-key'];
+      usedKeys.push(key);
+
+      // Fail first key with 429 on first call so it fails over to key-2
+      if (usedKeys.length === 1 && key === 'key-1') {
+        return new Response(JSON.stringify({ error: { message: 'rate limited' } }), {
+          status: 429,
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: `Description via ${key}` }] } }],
+        }),
+        { status: 200 }
+      );
+    };
+
+    const baseInput = {
+      fileName: 'mod.zip',
+      sizeBytes: 1024,
+      infoFiles: [],
+      zipEntries: [],
+    };
+
+    const first = await generateModDescriptionWithGemini(baseInput, {
+      fetchFn: mockFetch,
+    });
+    assert.equal(first.description, 'Description via key-2');
+
+    // Second call advances round-robin cursor to index 1 ('key-2'), third to 'key-3'
+    const second = await generateModDescriptionWithGemini(baseInput, {
+      fetchFn: mockFetch,
+    });
+    assert.equal(second.description, 'Description via key-2');
+
+    const third = await generateModDescriptionWithGemini(baseInput, {
+      fetchFn: mockFetch,
+    });
+    assert.equal(third.description, 'Description via key-3');
+
+    assert.deepEqual(usedKeys, ['key-1', 'key-2', 'key-2', 'key-3']);
+  } finally {
+    resetGeminiRoundRobinCursor();
+    if (prevKeys === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKeys;
+    if (prevModels === undefined) delete process.env.GEMINI_MODELS;
+    else process.env.GEMINI_MODELS = prevModels;
   }
 });

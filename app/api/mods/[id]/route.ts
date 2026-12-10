@@ -1,5 +1,6 @@
 import { NextResponse, connection } from 'next/server';
 import { getModFieldOptions, type ModFieldOptions } from '@/lib/db/options';
+import { getGeminiConfigStatus } from '@/lib/gemini';
 import { getModDetailById } from '@/lib/mods/compare';
 import { deleteLocalModById } from '@/lib/mods/scanner';
 import type { ModDetail } from '@/lib/mods/types';
@@ -12,6 +13,10 @@ export interface ModDetailResponse extends ModDetail {
     publicUrl: string | null;
     sizeBytes: number | null;
   } | null;
+  gemini: {
+    configured: boolean;
+    models: string[];
+  };
 }
 
 export async function GET(
@@ -40,6 +45,7 @@ export async function GET(
       ...detail,
       fieldOptions,
       r2: r2Status,
+      gemini: getGeminiConfigStatus(),
     };
 
     return NextResponse.json(payload, {

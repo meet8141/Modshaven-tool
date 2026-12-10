@@ -316,3 +316,49 @@ export async function deleteLocalModById(
     filePath: resolvedFile,
   };
 }
+
+/**
+ * Deletes multiple local .zip mod archives from MODS_DIR by deterministic IDs.
+ */
+export async function deleteLocalModsByIds(
+  ids: string[],
+  options: ScanModsOptions = {}
+): Promise<{
+  deleted: Array<{ id: string; fileName: string }>;
+  notFoundIds: string[];
+}> {
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.toLowerCase())));
+  const modsDir = resolveModsDir(options.modsDir);
+  const listing = await listZipFilesInDir(modsDir);
+  if (!listing.exists) {
+    return { deleted: [], notFoundIds: uniqueIds };
+  }
+
+  const byId = new Map(
+    listing.files.map((file) => [buildModId(file.fileName), file])
+  );
+  const resolvedDir = path.resolve(/*turbopackIgnore: true*/ modsDir);
+  const deleted: Array<{ id: string; fileName: string }> = [];
+  const notFoundIds: string[] = [];
+
+  for (const id of uniqueIds) {
+    const match = byId.get(id);
+    if (!match) {
+      notFoundIds.push(id);
+      continue;
+    }
+
+    const resolvedFile = path.resolve(/*turbopackIgnore: true*/ match.filePath);
+    if (
+      path.dirname(resolvedFile) !== resolvedDir ||
+      !match.fileName.toLowerCase().endsWith('.zip')
+    ) {
+      throw new Error('Refusing to delete path outside configured MODS_DIR.');
+    }
+
+    await unlink(/*turbopackIgnore: true*/ resolvedFile);
+    deleted.push({ id, fileName: match.fileName });
+  }
+
+  return { deleted, notFoundIds };
+}

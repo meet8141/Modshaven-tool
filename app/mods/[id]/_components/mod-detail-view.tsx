@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence } from 'framer-motion';
-import { Shield, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
+import { Shield, ShieldCheck, Sparkles, Trash2, UploadCloud } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -24,6 +24,7 @@ interface ModImageItem {
   src: string;
   label: string;
   source: 'zip' | 'local';
+  zipEntryPath?: string;
 }
 
 const CUSTOM_OPTION_VALUE = '__custom__';
@@ -138,6 +139,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   const [vtStage, setVtStage] = useState<VirusTotalStage | null>(null);
   const [vtResult, setVtResult] = useState<VirusTotalScanResult | null>(null);
   const [vtError, setVtError] = useState<string | null>(null);
+  const [selectedGeminiModel, setSelectedGeminiModel] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiUsedModel, setAiUsedModel] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<'download' | 'vt' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -164,6 +169,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
       src: `/api/mods/${encodeURIComponent(payload.id)}/preview?entry=${encodeURIComponent(entryPath)}`,
       label: entryPath.split('/').pop() || entryPath,
       source: 'zip',
+      zipEntryPath: entryPath,
     }));
     setAllImages(zipImages);
     setMainImageId(null);
@@ -207,6 +213,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     setR2Progress(0);
     setR2UploadStatus(null);
     setVtError(null);
+    setSelectedGeminiModel(payload.gemini?.models?.[0] ?? '');
+    setAiError(null);
+    setAiUsedModel(null);
   }, []);
 
   const fetchDetail = useCallback(async (): Promise<ModDetailResponse> => {
@@ -589,6 +598,51 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     setVtScanStatus(null);
     setVtStage(null);
     setVtProgress(0);
+  }
+
+  async function handleGenerateDescription() {
+    if (!detail) return;
+    setAiGenerating(true);
+    setAiError(null);
+    setAiUsedModel(null);
+
+    try {
+      const response = await fetch(
+        `/api/mods/${encodeURIComponent(detail.id)}/description`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            author,
+            category,
+            brand,
+            existingDescription: description,
+            model: selectedGeminiModel || undefined,
+            previewEntry: mainImage?.zipEntryPath,
+          }),
+        }
+      );
+
+      const payload = (await response.json()) as {
+        description?: string;
+        model?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.description) {
+        throw new Error(payload.error || `AI generation failed (${response.status})`);
+      }
+
+      setDescription(payload.description);
+      setAiUsedModel(payload.model ?? selectedGeminiModel ?? null);
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Failed to generate description with AI.'
+      );
+    } finally {
+      setAiGenerating(false);
+    }
   }
 
   async function handleConfirmDelete() {
@@ -1061,16 +1115,60 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                 </div>
 
                 {/* 4. Description */}
-                <label className="flex flex-col gap-1.5 sm:col-span-2">
-                  <span className="text-xs font-medium text-zinc-400">Description</span>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="mod-description"
+                      className="text-xs font-medium text-zinc-400"
+                    >
+                      Description
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {detail.gemini.models.length > 1 && (
+                        <select
+                          aria-label="Gemini model"
+                          value={selectedGeminiModel}
+                          onChange={(event) => setSelectedGeminiModel(event.target.value)}
+                          disabled={aiGenerating}
+                          className="h-7 rounded-md border border-white/[0.12] bg-black px-2 font-mono text-[11px] text-zinc-300 focus:border-white/40 focus:outline-none disabled:opacity-50"
+                        >
+                          {detail.gemini.models.map((modelName) => (
+                            <option key={modelName} value={modelName}>
+                              {modelName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleGenerateDescription()}
+                        disabled={aiGenerating}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.18] bg-zinc-900 px-2.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <Sparkles
+                          className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-pulse text-sky-400' : 'text-zinc-300'}`}
+                        />
+                        <span>{aiGenerating ? 'Generating…' : 'Generate with AI'}</span>
+                      </button>
+                    </div>
+                  </div>
                   <textarea
-                    rows={4}
+                    id="mod-description"
+                    rows={5}
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                     placeholder="Mod description"
                     className="rounded-md border border-white/[0.12] bg-black p-3 text-sm leading-relaxed text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                   />
-                </label>
+                  {aiUsedModel && (
+                    <p className="font-mono text-[11px] text-emerald-300">
+                      Generated using {aiUsedModel}
+                    </p>
+                  )}
+                  {aiError && (
+                    <p className="font-mono text-xs text-red-300">{aiError}</p>
+                  )}
+                </div>
               </div>
             </section>
 
