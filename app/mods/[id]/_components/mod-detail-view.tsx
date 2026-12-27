@@ -1,7 +1,16 @@
 'use client';
 
 import { AnimatePresence } from 'framer-motion';
-import { Shield, ShieldCheck, Sparkles, Trash2, UploadCloud } from 'lucide-react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Globe,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +26,11 @@ import {
 import type { ModDetailResponse } from '@/app/api/mods/[id]/route';
 import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
+import type {
+  SiteGame,
+  SitePublishResult,
+  SitePublishStage,
+} from '@/lib/publish/site';
 import type { VirusTotalScanResult, VirusTotalStage } from '@/lib/virustotal';
 
 interface ModImageItem {
@@ -25,6 +39,7 @@ interface ModImageItem {
   label: string;
   source: 'zip' | 'local';
   zipEntryPath?: string;
+  file?: File;
 }
 
 const CUSTOM_OPTION_VALUE = '__custom__';
@@ -145,16 +160,30 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   const [aiUsedModel, setAiUsedModel] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<'download' | 'vt' | null>(null);
 
+  // Site publish states
+  const [game, setGame] = useState<SiteGame>('BeamNG.drive');
+  const [sitePublishing, setSitePublishing] = useState(false);
+  const [siteProgress, setSiteProgress] = useState(0);
+  const [sitePublishStatus, setSitePublishStatus] = useState<
+    'uploading' | 'complete' | 'error' | null
+  >(null);
+  const [siteStage, setSiteStage] = useState<SitePublishStage | null>(null);
+  const [siteStageDetail, setSiteStageDetail] = useState<string | null>(null);
+  const [siteResult, setSiteResult] = useState<SitePublishResult | null>(null);
+  const [siteError, setSiteError] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const r2AbortRef = useRef<AbortController | null>(null);
   const vtAbortRef = useRef<AbortController | null>(null);
+  const siteAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const urls = objectUrlsRef.current;
     return () => {
       r2AbortRef.current?.abort();
       vtAbortRef.current?.abort();
+      siteAbortRef.current?.abort();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
@@ -216,6 +245,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     setSelectedGeminiModel(payload.gemini?.models?.[0] ?? '');
     setAiError(null);
     setAiUsedModel(null);
+    setGame('BeamNG.drive');
+    setSitePublishing(false);
+    setSiteProgress(0);
+    setSitePublishStatus(null);
+    setSiteStage(null);
+    setSiteStageDetail(null);
+    setSiteResult(null);
+    setSiteError(null);
   }, []);
 
   const fetchDetail = useCallback(async (): Promise<ModDetailResponse> => {
@@ -307,6 +344,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
           src: objectUrl,
           label: file.name,
           source: 'local',
+          file,
         };
       });
 
@@ -678,9 +716,129 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     }
   }
 
+  async function handlePublishToSite() {
+    if (!detail) return;
+    siteAbortRef.current?.abort();
+    const controller = new AbortController();
+    siteAbortRef.current = controller;
+
+    setSitePublishing(true);
+    setSiteError(null);
+    setSiteResult(null);
+    setSiteProgress(0);
+    setSiteStage('authenticating');
+    setSiteStageDetail('Preparing mod payload…');
+    setSitePublishStatus('uploading');
+
+    try {
+      const formData = new FormData();
+      formData.set('name', name);
+      formData.set('author', author);
+      formData.set('game', game);
+      formData.set('brand', brand);
+      formData.set('modType', category);
+      formData.set('description', description);
+      formData.set('downloadLink', downloadLink);
+      formData.set('virustotalLink', virustotalLink);
+
+      if (mainImage) {
+        if (mainImage.source === 'local' && mainImage.file) {
+          formData.set('mainImageFile', mainImage.file, mainImage.file.name);
+        } else if (mainImage.zipEntryPath) {
+          formData.set('mainZipEntry', mainImage.zipEntryPath);
+        }
+      }
+
+      const secondaryManifest: Array<
+        { kind: 'zip'; entryPath: string } | { kind: 'file'; index: number }
+      > = [];
+      let fileIndex = 0;
+      for (const img of secondaryImages) {
+        if (img.source === 'local' && img.file) {
+          formData.append('secondaryFiles', img.file, img.file.name);
+          secondaryManifest.push({ kind: 'file', index: fileIndex });
+          fileIndex += 1;
+        } else if (img.zipEntryPath) {
+          secondaryManifest.push({ kind: 'zip', entryPath: img.zipEntryPath });
+        }
+      }
+      formData.set('secondaryManifest', JSON.stringify(secondaryManifest));
+
+      const response = await fetch(
+        `/api/mods/${encodeURIComponent(detail.id)}/publish?stream=1`,
+        {
+          method: 'POST',
+          body: formData,
+          signal: controller.signal,
+        }
+      );
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(payload.error || `Site upload failed (${response.status})`);
+      }
+
+      let completed = false;
+
+      await readNdjsonStream<
+        | { type: 'progress'; stage: SitePublishStage; progress: number; detail?: string }
+        | ({ type: 'complete' } & SitePublishResult)
+        | { type: 'error'; error: string }
+      >(response, (event) => {
+        if (event.type === 'progress') {
+          setSiteStage(event.stage);
+          setSiteProgress(event.progress);
+          setSiteStageDetail(event.detail ?? null);
+        } else if (event.type === 'complete') {
+          completed = true;
+          setSiteStage('complete');
+          setSiteProgress(100);
+          setSitePublishStatus('complete');
+          setSiteStageDetail('Mod published to modshaven.com!');
+          setSiteResult(event);
+          setDetail((prev) => (prev ? { ...prev, inDatabase: true } : prev));
+        } else if (event.type === 'error') {
+          throw new Error(event.error);
+        }
+      });
+
+      if (!completed && !controller.signal.aborted) {
+        throw new Error('Site upload did not complete.');
+      }
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        setSitePublishStatus(null);
+        setSiteStage(null);
+        setSiteStageDetail(null);
+        setSiteProgress(0);
+        return;
+      }
+      setSitePublishStatus('error');
+      setSiteError(
+        err instanceof Error ? err.message : 'Failed to upload mod to site.'
+      );
+    } finally {
+      if (siteAbortRef.current === controller) {
+        siteAbortRef.current = null;
+      }
+      setSitePublishing(false);
+    }
+  }
+
+  function handleCancelSitePublish() {
+    siteAbortRef.current?.abort();
+    setSitePublishing(false);
+    setSitePublishStatus(null);
+    setSiteStage(null);
+    setSiteStageDetail(null);
+    setSiteProgress(0);
+  }
+
   return (
     <div className="min-h-screen bg-black text-zinc-100">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-6 py-10">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
         {/* Top bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] pb-5">
           <div className="flex items-center gap-3 min-w-0">
@@ -747,8 +905,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
           </div>
         ) : detail ? (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[3fr_2fr]">
-            {/* Left 60%: Images (Side-by-Side Square Panels + Select Modal) */}
-            <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+            {/* Left 60%: Images + Publish to Mods Haven */}
+            <div className="flex flex-col gap-6">
+              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-medium text-white">Images</h2>
@@ -796,11 +955,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   onDragLeave={() => setMainDropActive(false)}
                   onDrop={handleMainDrop}
-                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${
-                    mainDropActive
-                      ? 'border-white bg-white/[0.04]'
-                      : 'border-white/[0.12] bg-black'
-                  }`}
+                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${mainDropActive
+                    ? 'border-white bg-white/[0.04]'
+                    : 'border-white/[0.12] bg-black'
+                    }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
@@ -862,11 +1020,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   onDragLeave={() => setSecondaryDropActive(false)}
                   onDrop={handleSecondaryDrop}
-                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${
-                    secondaryDropActive
-                      ? 'border-white bg-white/[0.04]'
-                      : 'border-white/[0.12] bg-black'
-                  }`}
+                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${secondaryDropActive
+                    ? 'border-white bg-white/[0.04]'
+                    : 'border-white/[0.12] bg-black'
+                    }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
@@ -956,11 +1113,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             setDraggedImageId(null);
                             setDragOverImageId(null);
                           }}
-                          className={`flex cursor-grab flex-col overflow-hidden rounded-md border bg-zinc-950 transition-colors active:cursor-grabbing ${
-                            dragOverImageId === img.id
-                              ? 'border-white'
-                              : 'border-white/[0.1] hover:border-white/25'
-                          }`}
+                          className={`flex cursor-grab flex-col overflow-hidden rounded-md border bg-zinc-950 transition-colors active:cursor-grabbing ${dragOverImageId === img.id
+                            ? 'border-white'
+                            : 'border-white/[0.1] hover:border-white/25'
+                            }`}
                         >
                           <div className="relative aspect-square w-full">
                             <Image
@@ -993,338 +1149,459 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   )}
                 </div>
               </div>
-            </section>
+              </section>
+
+              {/* 6. Publish to Mods Haven */}
+              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-medium text-white">
+                        Publish to Mods Haven
+                      </h2>
+                      <p className="mt-0.5 text-xs text-zinc-500">
+                        Uploads selected images and submits metadata directly to{' '}
+                        <code className="font-mono text-zinc-400">modshaven.com</code>.
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${detail.site.configured
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                        }`}
+                    >
+                      {detail.site.configured ? 'Site Auth Ready' : 'Missing Site Auth'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-zinc-400">Game</span>
+                      <select
+                        value={game}
+                        onChange={(event) => setGame(event.target.value as SiteGame)}
+                        disabled={sitePublishing}
+                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none disabled:opacity-50"
+                      >
+                        <option value="BeamNG.drive">BeamNG.drive</option>
+                        <option value="Assetto Corsa">Assetto Corsa</option>
+                      </select>
+                    </label>
+
+                    <div className="flex flex-col justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void handlePublishToSite()}
+                        disabled={sitePublishing || !detail.site.configured}
+                        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#ff6600] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#e55c00] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        <span>
+                          {sitePublishing ? 'Uploading to Site…' : 'Upload to Site'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {!detail.site.configured && (
+                    <p className="font-mono text-xs text-amber-300">
+                      Add SITE_USERNAME and SITE_PASSWORD to .env to enable site uploads.
+                    </p>
+                  )}
+
+                  <AnimatePresence>
+                    {sitePublishStatus !== null && (
+                      <UploadProgressCard
+                        key="site-publish-progress"
+                        fileName={name.trim() || detail.fileName}
+                        fileSize={detail.sizeBytes}
+                        progress={siteProgress}
+                        status={sitePublishStatus}
+                        detailText={
+                          sitePublishStatus === 'error'
+                            ? 'Site upload failed'
+                            : siteStageDetail ??
+                            (siteStage === 'authenticating'
+                              ? 'Signing in to modshaven.com…'
+                              : siteStage === 'uploading_images'
+                                ? 'Uploading mod images…'
+                                : siteStage === 'publishing'
+                                  ? 'Submitting mod listing…'
+                                  : 'Mod published to modshaven.com')
+                        }
+                        statusText={
+                          sitePublishStatus === 'error'
+                            ? 'Failed'
+                            : sitePublishStatus === 'complete'
+                              ? 'Published'
+                              : `${Math.round(siteProgress)}%`
+                        }
+                        onCancel={handleCancelSitePublish}
+                        className="max-w-none bg-black"
+                        icon={<Globe className="h-8 w-8 animate-pulse text-[#ff6600]" />}
+                        completeIcon={
+                          <CheckCircle2 className="h-8 w-8 text-emerald-400" />
+                        }
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  {siteError && (
+                    <p className="font-mono text-xs text-red-300">{siteError}</p>
+                  )}
+
+                  {siteResult && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-950/20 px-3 py-2.5">
+                      <span className="font-mono text-xs text-emerald-300">
+                        {siteResult.message}
+                      </span>
+                      {siteResult.modUrl && (
+                        <a
+                          href={siteResult.modUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-xs text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                        >
+                          <span>View on Site</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
 
             {/* Right 40%: All Other Editable Fields */}
             <div className="flex flex-col gap-6">
               {/* 2, 3, 4: Editable Metadata Fields */}
               <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* 2. Name */}
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-zinc-400">Name</span>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="Mod name"
-                    className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                  />
-                </label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {/* 2. Name */}
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-zinc-400">Name</span>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Mod name"
+                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                    />
+                  </label>
 
-                {/* 2. Author */}
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-zinc-400">Author</span>
-                  <input
-                    type="text"
-                    value={author}
-                    onChange={(event) => setAuthor(event.target.value)}
-                    placeholder="Author name"
-                    className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                  />
-                </label>
+                  {/* 2. Author */}
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-zinc-400">Author</span>
+                    <input
+                      type="text"
+                      value={author}
+                      onChange={(event) => setAuthor(event.target.value)}
+                      placeholder="Author name"
+                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                    />
+                  </label>
 
-                {/* 3. Category Dropdown */}
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-zinc-400">Category</span>
-                  {categoryCustomMode ? (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={category}
-                        onChange={(event) => setCategory(event.target.value)}
-                        placeholder="Enter custom category"
-                        className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setCategoryCustomMode(false)}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
-                      >
-                        List
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={category}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        if (val === CUSTOM_OPTION_VALUE) {
-                          setCategory('');
-                          setCategoryCustomMode(true);
-                        } else {
-                          setCategory(val);
-                        }
-                      }}
-                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
-                    >
-                      <option value="">Select category…</option>
-                      {categoryOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                      <option value={CUSTOM_OPTION_VALUE}>+ Custom category…</option>
-                    </select>
-                  )}
-                </div>
-
-                {/* 3. Brand Dropdown */}
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-zinc-400">Brand</span>
-                  {brandCustomMode ? (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={brand}
-                        onChange={(event) => setBrand(event.target.value)}
-                        placeholder="Enter custom brand"
-                        className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setBrandCustomMode(false)}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
-                      >
-                        List
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={brand}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        if (val === CUSTOM_OPTION_VALUE) {
-                          setBrand('');
-                          setBrandCustomMode(true);
-                        } else {
-                          setBrand(val);
-                        }
-                      }}
-                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
-                    >
-                      <option value="">Select brand…</option>
-                      {brandOptions.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                      <option value={CUSTOM_OPTION_VALUE}>+ Custom brand…</option>
-                    </select>
-                  )}
-                </div>
-
-                {/* 4. Description */}
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="mod-description"
-                      className="text-xs font-medium text-zinc-400"
-                    >
-                      Description
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {detail.gemini.models.length > 1 && (
-                        <select
-                          aria-label="Gemini model"
-                          value={selectedGeminiModel}
-                          onChange={(event) => setSelectedGeminiModel(event.target.value)}
-                          disabled={aiGenerating}
-                          className="h-7 rounded-md border border-white/[0.12] bg-black px-2 font-mono text-[11px] text-zinc-300 focus:border-white/40 focus:outline-none disabled:opacity-50"
-                        >
-                          {detail.gemini.models.map((modelName) => (
-                            <option key={modelName} value={modelName}>
-                              {modelName}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleGenerateDescription()}
-                        disabled={aiGenerating}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.18] bg-zinc-900 px-2.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <Sparkles
-                          className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-pulse text-sky-400' : 'text-zinc-300'}`}
+                  {/* 3. Category Dropdown */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-zinc-400">Category</span>
+                    {categoryCustomMode ? (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={category}
+                          onChange={(event) => setCategory(event.target.value)}
+                          placeholder="Enter custom category"
+                          className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                         />
-                        <span>{aiGenerating ? 'Generating…' : 'Generate with AI'}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <textarea
-                    id="mod-description"
-                    rows={5}
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="Mod description"
-                    className="rounded-md border border-white/[0.12] bg-black p-3 text-sm leading-relaxed text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                  />
-                  {aiUsedModel && (
-                    <p className="font-mono text-[11px] text-emerald-300">
-                      Generated using {aiUsedModel}
-                    </p>
-                  )}
-                  {aiError && (
-                    <p className="font-mono text-xs text-red-300">{aiError}</p>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* 5. Download Link (R2) & VirusTotal Link */}
-            <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
-              <div className="flex flex-col gap-5">
-                {/* Download Link */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="download-link" className="text-xs font-medium text-zinc-400">
-                      Download Link (Cloudflare R2)
-                    </label>
-                    {r2Uploaded && (
-                      <span className="font-mono text-[11px] text-sky-300">
-                        Uploaded to R2
-                      </span>
+                        <button
+                          type="button"
+                          onClick={() => setCategoryCustomMode(false)}
+                          className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
+                        >
+                          List
+                        </button>
+                      </div>
+                    ) : (
+                      <select
+                        value={category}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (val === CUSTOM_OPTION_VALUE) {
+                            setCategory('');
+                            setCategoryCustomMode(true);
+                          } else {
+                            setCategory(val);
+                          }
+                        }}
+                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
+                      >
+                        <option value="">Select category…</option>
+                        {categoryOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                        <option value={CUSTOM_OPTION_VALUE}>+ Custom category…</option>
+                      </select>
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-2">
-                    <input
-                      id="download-link"
-                      type="url"
-                      value={downloadLink}
-                      onChange={(event) => setDownloadLink(event.target.value)}
-                      placeholder="https://download.modshaven.com/..."
-                      className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                  {/* 3. Brand Dropdown */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-zinc-400">Brand</span>
+                    {brandCustomMode ? (
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={brand}
+                          onChange={(event) => setBrand(event.target.value)}
+                          placeholder="Enter custom brand"
+                          className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setBrandCustomMode(false)}
+                          className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
+                        >
+                          List
+                        </button>
+                      </div>
+                    ) : (
+                      <select
+                        value={brand}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (val === CUSTOM_OPTION_VALUE) {
+                            setBrand('');
+                            setBrandCustomMode(true);
+                          } else {
+                            setBrand(val);
+                          }
+                        }}
+                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
+                      >
+                        <option value="">Select brand…</option>
+                        {brandOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                        <option value={CUSTOM_OPTION_VALUE}>+ Custom brand…</option>
+                      </select>
+                    )}
+                  </div>
+
+                  {/* 4. Description */}
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="mod-description"
+                        className="text-xs font-medium text-zinc-400"
+                      >
+                        Description
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {detail.gemini.models.length > 1 && (
+                          <select
+                            aria-label="Gemini model"
+                            value={selectedGeminiModel}
+                            onChange={(event) => setSelectedGeminiModel(event.target.value)}
+                            disabled={aiGenerating}
+                            className="h-7 rounded-md border border-white/[0.12] bg-black px-2 font-mono text-[11px] text-zinc-300 focus:border-white/40 focus:outline-none disabled:opacity-50"
+                          >
+                            {detail.gemini.models.map((modelName) => (
+                              <option key={modelName} value={modelName}>
+                                {modelName}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateDescription()}
+                          disabled={aiGenerating}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.18] bg-zinc-900 px-2.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Sparkles
+                            className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-pulse text-sky-400' : 'text-zinc-300'}`}
+                          />
+                          <span>{aiGenerating ? 'Generating…' : 'Generate with AI'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      id="mod-description"
+                      rows={5}
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                      placeholder="Mod description"
+                      className="rounded-md border border-white/[0.12] bg-black p-3 text-sm leading-relaxed text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                     />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyValue(downloadLink, 'download')}
-                        disabled={!downloadLink}
-                        className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {copiedField === 'download' ? 'Copied' : 'Copy'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleUploadToR2()}
-                        disabled={r2Uploading}
-                        className="h-8 rounded-md bg-white px-4 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {r2Uploading
-                          ? 'Uploading…'
-                          : r2Uploaded
-                            ? 'Re-upload R2'
-                            : 'Upload to R2'}
-                      </button>
-                    </div>
-                  </div>
-                  <AnimatePresence>
-                    {r2UploadStatus !== null && (
-                      <UploadProgressCard
-                        key="r2-upload-progress"
-                        fileName={detail.fileName}
-                        fileSize={detail.sizeBytes}
-                        progress={r2Progress}
-                        status={r2UploadStatus}
-                        onCancel={handleCancelR2Upload}
-                        className="mt-2 max-w-none bg-black"
-                        icon={<UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
-                      />
+                    {aiUsedModel && (
+                      <p className="font-mono text-[11px] text-emerald-300">
+                        Generated using {aiUsedModel}
+                      </p>
                     )}
-                  </AnimatePresence>
-                  {r2Error && (
-                    <p className="font-mono text-xs text-red-300">{r2Error}</p>
-                  )}
+                    {aiError && (
+                      <p className="font-mono text-xs text-red-300">{aiError}</p>
+                    )}
+                  </div>
                 </div>
+              </section>
 
-                {/* VirusTotal Link */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label htmlFor="vt-link" className="text-xs font-medium text-zinc-400">
-                      VirusTotal Link
-                    </label>
-                    {vtResult && (
-                      <span className="font-mono text-[11px] text-emerald-300">
-                        {vtResult.status === 'existing' && vtResult.stats
-                          ? `Report found: ${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
-                          : 'Scan queued on VirusTotal'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <input
-                      id="vt-link"
-                      type="url"
-                      value={virustotalLink}
-                      onChange={(event) => setVirustotalLink(event.target.value)}
-                      placeholder="https://www.virustotal.com/gui/file/..."
-                      className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyValue(virustotalLink, 'vt')}
-                        disabled={!virustotalLink}
-                        className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {copiedField === 'vt' ? 'Copied' : 'Copy'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleScanVirusTotal()}
-                        disabled={vtScanning}
-                        className="h-8 rounded-md border border-white/[0.2] bg-zinc-900 px-4 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {vtScanning ? 'Scanning…' : 'Scan VirusTotal'}
-                      </button>
+              {/* 5. Download Link (R2) & VirusTotal Link */}
+              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+                <div className="flex flex-col gap-5">
+                  {/* Download Link */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="download-link" className="text-xs font-medium text-zinc-400">
+                        Download Link (Cloudflare R2)
+                      </label>
+                      {r2Uploaded && (
+                        <span className="font-mono text-[11px] text-sky-300">
+                          Uploaded to R2
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  <AnimatePresence>
-                    {vtScanStatus !== null && (
-                      <UploadProgressCard
-                        key="vt-scan-progress"
-                        fileName={detail.fileName}
-                        fileSize={detail.sizeBytes}
-                        progress={vtProgress}
-                        status={vtScanStatus}
-                        detailText={
-                          vtScanStatus === 'error'
-                            ? 'VirusTotal scan failed'
-                            : vtResult
-                              ? vtResult.status === 'existing' && vtResult.stats
-                                ? `${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
-                                : 'Scan queued on VirusTotal'
-                              : vtStage === 'lookup'
-                                ? 'Checking VirusTotal database…'
-                                : vtStage === 'uploading'
-                                  ? 'Uploading archive to VirusTotal…'
-                                  : 'Computing SHA-256 hash…'
-                        }
-                        statusText={
-                          vtScanStatus === 'error'
-                            ? 'Failed'
-                            : vtScanStatus === 'complete'
-                              ? vtResult?.status === 'existing'
-                                ? 'Report ready'
-                                : 'Queued'
-                              : `${Math.round(vtProgress)}%`
-                        }
-                        onCancel={handleCancelVtScan}
-                        className="mt-2 max-w-none bg-black"
-                        icon={<Shield className="h-8 w-8 animate-pulse text-emerald-400" />}
-                        completeIcon={<ShieldCheck className="h-8 w-8 text-emerald-400" />}
+
+                    <div className="flex flex-col gap-2">
+                      <input
+                        id="download-link"
+                        type="url"
+                        value={downloadLink}
+                        onChange={(event) => setDownloadLink(event.target.value)}
+                        placeholder="https://download.modshaven.com/..."
+                        className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
                       />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyValue(downloadLink, 'download')}
+                          disabled={!downloadLink}
+                          className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {copiedField === 'download' ? 'Copied' : 'Copy'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleUploadToR2()}
+                          disabled={r2Uploading}
+                          className="h-8 rounded-md bg-white px-4 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {r2Uploading
+                            ? 'Uploading…'
+                            : r2Uploaded
+                              ? 'Re-upload R2'
+                              : 'Upload to R2'}
+                        </button>
+                      </div>
+                    </div>
+                    <AnimatePresence>
+                      {r2UploadStatus !== null && (
+                        <UploadProgressCard
+                          key="r2-upload-progress"
+                          fileName={detail.fileName}
+                          fileSize={detail.sizeBytes}
+                          progress={r2Progress}
+                          status={r2UploadStatus}
+                          onCancel={handleCancelR2Upload}
+                          className="mt-2 max-w-none bg-black"
+                          icon={<UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
+                        />
+                      )}
+                    </AnimatePresence>
+                    {r2Error && (
+                      <p className="font-mono text-xs text-red-300">{r2Error}</p>
                     )}
-                  </AnimatePresence>
-                  {vtError && (
-                    <p className="font-mono text-xs text-red-300">{vtError}</p>
-                  )}
+                  </div>
+
+                  {/* VirusTotal Link */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor="vt-link" className="text-xs font-medium text-zinc-400">
+                        VirusTotal Link
+                      </label>
+                      {vtResult && (
+                        <span className="font-mono text-[11px] text-emerald-300">
+                          {vtResult.status === 'existing' && vtResult.stats
+                            ? `Report found: ${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
+                            : 'Scan queued on VirusTotal'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <input
+                        id="vt-link"
+                        type="url"
+                        value={virustotalLink}
+                        onChange={(event) => setVirustotalLink(event.target.value)}
+                        placeholder="https://www.virustotal.com/gui/file/..."
+                        className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyValue(virustotalLink, 'vt')}
+                          disabled={!virustotalLink}
+                          className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {copiedField === 'vt' ? 'Copied' : 'Copy'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleScanVirusTotal()}
+                          disabled={vtScanning}
+                          className="h-8 rounded-md border border-white/[0.2] bg-zinc-900 px-4 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {vtScanning ? 'Scanning…' : 'Scan VirusTotal'}
+                        </button>
+                      </div>
+                    </div>
+                    <AnimatePresence>
+                      {vtScanStatus !== null && (
+                        <UploadProgressCard
+                          key="vt-scan-progress"
+                          fileName={detail.fileName}
+                          fileSize={detail.sizeBytes}
+                          progress={vtProgress}
+                          status={vtScanStatus}
+                          detailText={
+                            vtScanStatus === 'error'
+                              ? 'VirusTotal scan failed'
+                              : vtResult
+                                ? vtResult.status === 'existing' && vtResult.stats
+                                  ? `${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
+                                  : 'Scan queued on VirusTotal'
+                                : vtStage === 'lookup'
+                                  ? 'Checking VirusTotal database…'
+                                  : vtStage === 'uploading'
+                                    ? 'Uploading archive to VirusTotal…'
+                                    : 'Computing SHA-256 hash…'
+                          }
+                          statusText={
+                            vtScanStatus === 'error'
+                              ? 'Failed'
+                              : vtScanStatus === 'complete'
+                                ? vtResult?.status === 'existing'
+                                  ? 'Report ready'
+                                  : 'Queued'
+                                : `${Math.round(vtProgress)}%`
+                          }
+                          onCancel={handleCancelVtScan}
+                          className="mt-2 max-w-none bg-black"
+                          icon={<Shield className="h-8 w-8 animate-pulse text-emerald-400" />}
+                          completeIcon={<ShieldCheck className="h-8 w-8 text-emerald-400" />}
+                        />
+                      )}
+                    </AnimatePresence>
+                    {vtError && (
+                      <p className="font-mono text-xs text-red-300">{vtError}</p>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
             </div>
           </div>
         ) : null}
@@ -1351,9 +1628,8 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
               setModalDropActive(false);
               addLocalFiles(event.dataTransfer.files, 'modal');
             }}
-            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border bg-[#0a0a0a] transition-colors ${
-              modalDropActive ? 'border-white' : 'border-white/[0.15]'
-            }`}
+            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border bg-[#0a0a0a] transition-colors ${modalDropActive ? 'border-white' : 'border-white/[0.15]'
+              }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] px-5 py-4">
               <div>
@@ -1402,13 +1678,12 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     return (
                       <div
                         key={img.id}
-                        className={`flex flex-col overflow-hidden rounded-lg border bg-black transition-colors ${
-                          isMain
-                            ? 'border-white'
-                            : isSecondary
-                              ? 'border-sky-500/60'
-                              : 'border-white/[0.1]'
-                        }`}
+                        className={`flex flex-col overflow-hidden rounded-lg border bg-black transition-colors ${isMain
+                          ? 'border-white'
+                          : isSecondary
+                            ? 'border-sky-500/60'
+                            : 'border-white/[0.1]'
+                          }`}
                       >
                         <div className="relative aspect-square w-full bg-zinc-950">
                           <Image
@@ -1456,22 +1731,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             <button
                               type="button"
                               onClick={() => selectAsMain(img.id)}
-                              className={`h-7 rounded text-xs font-medium transition-colors ${
-                                isMain
-                                  ? 'bg-white text-black'
-                                  : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
-                              }`}
+                              className={`h-7 rounded text-xs font-medium transition-colors ${isMain
+                                ? 'bg-white text-black'
+                                : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                                }`}
                             >
                               {isMain ? 'Main ✓' : 'Set Main'}
                             </button>
                             <button
                               type="button"
                               onClick={() => toggleSecondary(img.id)}
-                              className={`h-7 rounded text-xs font-medium transition-colors ${
-                                isSecondary
-                                  ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
-                                  : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
-                              }`}
+                              className={`h-7 rounded text-xs font-medium transition-colors ${isSecondary
+                                ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
+                                : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                                }`}
                             >
                               {isSecondary ? 'Secondary ✓' : 'Secondary'}
                             </button>

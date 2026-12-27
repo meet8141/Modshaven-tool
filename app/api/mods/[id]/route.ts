@@ -5,6 +5,7 @@ import { getModDetailById } from '@/lib/mods/compare';
 import { deleteLocalModById } from '@/lib/mods/scanner';
 import type { ModDetail } from '@/lib/mods/types';
 import { checkR2ObjectExists } from '@/lib/r2';
+import { getSitePublishConfigStatus } from '@/lib/publish/site';
 
 export interface ModDetailResponse extends ModDetail {
   fieldOptions: ModFieldOptions;
@@ -16,6 +17,10 @@ export interface ModDetailResponse extends ModDetail {
   gemini: {
     configured: boolean;
     models: string[];
+  };
+  site: {
+    configured: boolean;
+    uploadUrl: string;
   };
 }
 
@@ -46,6 +51,7 @@ export async function GET(
       fieldOptions,
       r2: r2Status,
       gemini: getGeminiConfigStatus(),
+      site: getSitePublishConfigStatus(),
     };
 
     return NextResponse.json(payload, {

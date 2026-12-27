@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -48,12 +49,13 @@ export function ModsDashboard() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Hover preview state (only first image)
+  // Hover preview slideshow state (5s per image)
   const [hoveredPreview, setHoveredPreview] = useState<{
     mod: ComparedModItem;
     x: number;
     y: number;
   } | null>(null);
+  const [hoverSlideIndex, setHoverSlideIndex] = useState(0);
 
   const selectAllRef = useRef<HTMLInputElement | null>(null);
 
@@ -119,12 +121,26 @@ export function ModsDashboard() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [deleteTargets.length, deleting]);
 
+  const hoveredModId = hoveredPreview?.mod.id ?? null;
+  const hoveredImageCount = hoveredPreview?.mod.info.previewImages.length ?? 0;
+
   useEffect(() => {
-    if (!hoveredPreview) return;
-    const clearHover = () => setHoveredPreview(null);
+    if (!hoveredModId || hoveredImageCount <= 1) return;
+    const timer = window.setInterval(() => {
+      setHoverSlideIndex((prev) => (prev + 1) % hoveredImageCount);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hoveredModId, hoveredImageCount]);
+
+  useEffect(() => {
+    if (!hoveredModId) return;
+    const clearHover = () => {
+      setHoveredPreview(null);
+      setHoverSlideIndex(0);
+    };
     window.addEventListener('scroll', clearHover, true);
     return () => window.removeEventListener('scroll', clearHover, true);
-  }, [hoveredPreview]);
+  }, [hoveredModId]);
 
   const activeList = useMemo<ComparedModItem[]>(() => {
     if (!data) return [];
@@ -234,8 +250,14 @@ export function ModsDashboard() {
 
   function handleNameHover(event: MouseEvent<HTMLSpanElement>, mod: ComparedModItem) {
     if (mod.info.previewImages.length === 0) {
-      if (hoveredPreview) setHoveredPreview(null);
+      if (hoveredPreview) {
+        setHoveredPreview(null);
+        setHoverSlideIndex(0);
+      }
       return;
+    }
+    if (hoveredPreview?.mod.id !== mod.id) {
+      setHoverSlideIndex(0);
     }
     setHoveredPreview({
       mod,
@@ -331,7 +353,7 @@ export function ModsDashboard() {
 
   return (
     <div className="min-h-screen bg-black text-zinc-100">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
         {/* Header */}
         <header className="flex flex-col gap-4 border-b border-white/[0.1] pb-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
@@ -366,11 +388,10 @@ export function ModsDashboard() {
           <button
             type="button"
             onClick={() => handleChangeFilter('missing')}
-            className={`rounded-lg border p-4 text-left transition-colors ${
-              dbFilter === 'missing'
-                ? 'border-white/40 bg-[#111111]'
-                : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
-            }`}
+            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'missing'
+              ? 'border-white/40 bg-[#111111]'
+              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+              }`}
           >
             <p className="text-xs font-medium text-zinc-500">Not in DB</p>
             <p className="mt-1 font-mono text-2xl font-semibold text-white">
@@ -380,11 +401,10 @@ export function ModsDashboard() {
           <button
             type="button"
             onClick={() => handleChangeFilter('matched')}
-            className={`rounded-lg border p-4 text-left transition-colors ${
-              dbFilter === 'matched'
-                ? 'border-white/40 bg-[#111111]'
-                : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
-            }`}
+            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'matched'
+              ? 'border-white/40 bg-[#111111]'
+              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+              }`}
           >
             <p className="text-xs font-medium text-zinc-500">In DB</p>
             <p className="mt-1 font-mono text-2xl font-semibold text-zinc-300">
@@ -394,11 +414,10 @@ export function ModsDashboard() {
           <button
             type="button"
             onClick={() => handleChangeFilter('all')}
-            className={`rounded-lg border p-4 text-left transition-colors ${
-              dbFilter === 'all'
-                ? 'border-white/40 bg-[#111111]'
-                : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
-            }`}
+            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'all'
+              ? 'border-white/40 bg-[#111111]'
+              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+              }`}
           >
             <p className="text-xs font-medium text-zinc-500">All Local .zip</p>
             <p className="mt-1 font-mono text-2xl font-semibold text-zinc-300">
@@ -449,11 +468,10 @@ export function ModsDashboard() {
                   role="tab"
                   aria-selected={dbFilter === tab.id}
                   onClick={() => handleChangeFilter(tab.id)}
-                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
-                    dbFilter === tab.id
-                      ? 'bg-zinc-800 text-white'
-                      : 'text-zinc-500 hover:text-zinc-300'
-                  }`}
+                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${dbFilter === tab.id
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -592,9 +610,8 @@ export function ModsDashboard() {
                 return (
                   <li
                     key={mod.id}
-                    className={`flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                      isSelected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]'
-                    }`}
+                    className={`flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]'
+                      }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
                       <input
@@ -752,11 +769,10 @@ export function ModsDashboard() {
                       type="button"
                       onClick={() => setPage(entry)}
                       aria-current={entry === safePage ? 'page' : undefined}
-                      className={`h-7 min-w-7 rounded border px-2 font-mono text-[11px] transition-colors ${
-                        entry === safePage
-                          ? 'border-white bg-white text-black'
-                          : 'border-white/[0.12] bg-[#0a0a0a] text-zinc-400 hover:border-white/30 hover:text-white'
-                      }`}
+                      className={`h-7 min-w-7 rounded border px-2 font-mono text-[11px] transition-colors ${entry === safePage
+                        ? 'border-white bg-white text-black'
+                        : 'border-white/[0.12] bg-[#0a0a0a] text-zinc-400 hover:border-white/30 hover:text-white'
+                        }`}
                     >
                       {entry}
                     </button>
@@ -776,32 +792,64 @@ export function ModsDashboard() {
         </section>
       </div>
 
-      {/* Hover Preview Card (First Image Only) */}
-      {hoveredPreview && hoveredPreview.mod.info.previewImages[0] && (
-        <div
-          aria-hidden="true"
-          style={{ left: previewPosition.left, top: previewPosition.top }}
-          className="pointer-events-none fixed z-40 w-[272px] overflow-hidden rounded-lg border border-white/[0.18] bg-[#0a0a0a] shadow-2xl"
-        >
-          <div className="relative aspect-video w-full bg-zinc-950">
-            <Image
-              unoptimized
-              src={`/api/mods/${encodeURIComponent(hoveredPreview.mod.id)}/preview?entry=${encodeURIComponent(hoveredPreview.mod.info.previewImages[0])}`}
-              alt={hoveredPreview.mod.fileName}
-              fill
-              className="object-cover"
-            />
+      {/* Hover Preview Slideshow Card (5s per image) */}
+      {hoveredPreview && hoveredPreview.mod.info.previewImages.length > 0 && (() => {
+        const images = hoveredPreview.mod.info.previewImages;
+        const activeIndex = hoverSlideIndex % images.length;
+        const activeEntry = images[activeIndex];
+
+        return (
+          <div
+            aria-hidden="true"
+            style={{ left: previewPosition.left, top: previewPosition.top }}
+            className="pointer-events-none fixed z-40 w-[272px] overflow-hidden rounded-lg border border-white/[0.18] bg-[#0a0a0a] shadow-2xl"
+          >
+            <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`${hoveredPreview.mod.id}-${activeEntry}`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.25 }}
+                  className="absolute inset-0"
+                >
+                  <Image
+                    unoptimized
+                    src={`/api/mods/${encodeURIComponent(hoveredPreview.mod.id)}/preview?entry=${encodeURIComponent(activeEntry)}`}
+                    alt={hoveredPreview.mod.fileName}
+                    fill
+                    className="object-cover"
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {images.length > 1 && (
+                <>
+                  <span className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                    {activeIndex + 1} / {images.length}
+                  </span>
+                  <motion.div
+                    key={`progress-${hoveredPreview.mod.id}-${activeIndex}`}
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: 5, ease: 'linear' }}
+                    className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/90"
+                  />
+                </>
+              )}
+            </div>
+            <div className="border-t border-white/[0.08] px-3 py-2">
+              <p className="truncate text-xs font-medium text-white">
+                {hoveredPreview.mod.info.title}
+              </p>
+              <p className="truncate font-mono text-[10px] text-zinc-500">
+                {hoveredPreview.mod.fileName}
+              </p>
+            </div>
           </div>
-          <div className="border-t border-white/[0.08] px-3 py-2">
-            <p className="truncate text-xs font-medium text-white">
-              {hoveredPreview.mod.info.title}
-            </p>
-            <p className="truncate font-mono text-[10px] text-zinc-500">
-              {hoveredPreview.mod.fileName}
-            </p>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Confirm Local Delete Modal (Single or Multi) */}
       {deleteTargets.length > 0 && (
