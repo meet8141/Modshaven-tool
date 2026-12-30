@@ -9,14 +9,46 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
 } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Image as ImageIcon, LayoutGrid, List, Trash2 } from 'lucide-react';
 import { formatBytes, formatDate } from '@/lib/format';
 import type { ComparedModItem, ModsComparisonResult } from '@/lib/mods/compare';
 
 type DbFilter = 'missing' | 'matched' | 'all';
+type ViewMode = 'list' | 'card';
+const VIEW_MODE_STORAGE_KEY = 'modshaven-dashboard-view-mode';
+const VIEW_MODE_EVENT = 'modshaven:view-mode-change';
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+
+function subscribeViewMode(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === VIEW_MODE_STORAGE_KEY) {
+      callback();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(VIEW_MODE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(VIEW_MODE_EVENT, callback);
+  };
+}
+
+function getViewModeSnapshot(): ViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    return saved === 'card' ? 'card' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+function getViewModeServerSnapshot(): ViewMode {
+  return 'list';
+}
 
 function buildPageRange(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 7) {
@@ -39,6 +71,11 @@ export function ModsDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [dbFilter, setDbFilter] = useState<DbFilter>('missing');
+  const viewMode = useSyncExternalStore(
+    subscribeViewMode,
+    getViewModeSnapshot,
+    getViewModeServerSnapshot
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -210,6 +247,16 @@ export function ModsDashboard() {
     setHoveredPreview(null);
   }
 
+  function handleChangeViewMode(nextMode: ViewMode) {
+    setHoveredPreview(null);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
+      window.dispatchEvent(new Event(VIEW_MODE_EVENT));
+    } catch {
+      // localStorage unavailable
+    }
+  }
+
   function handleToggleSelectOne(modId: string) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -352,23 +399,22 @@ export function ModsDashboard() {
   }, [hoveredPreview]);
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
+    <div className="bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)]">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-8">
         {/* Header */}
-        <header className="flex flex-col gap-4 border-b border-white/[0.1] pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <header className="flex flex-col gap-4 border-b border-[var(--md-sys-color-outline-variant)] pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-block h-2 w-2 rounded-full bg-white" />
-              <h1 className="text-xl font-semibold tracking-tight text-white">
-                Mods Haven
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
+                Local Mods & Upload
               </h1>
-              <span className="rounded-full border border-white/[0.12] bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+              <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)]">
                 {filterLabel}
               </span>
             </div>
-            <p className="text-sm text-zinc-400">
-              Scans <code className="font-mono text-xs text-zinc-300">MODS_DIR</code> and
-              compares local <code className="font-mono text-xs text-zinc-300">.zip</code>{' '}
+            <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
+              Scans <code className="font-mono text-xs text-[var(--md-sys-color-on-surface)]">MODS_DIR</code> and
+              compares local <code className="font-mono text-xs text-[var(--md-sys-color-on-surface)]">.zip</code>{' '}
               mods against MongoDB.
             </p>
           </div>
@@ -377,7 +423,7 @@ export function ModsDashboard() {
             type="button"
             onClick={() => void handleRescan()}
             disabled={loading}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-4 text-sm font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-sm font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? 'Scanning…' : 'Rescan'}
           </button>
@@ -388,39 +434,39 @@ export function ModsDashboard() {
           <button
             type="button"
             onClick={() => handleChangeFilter('missing')}
-            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'missing'
-              ? 'border-white/40 bg-[#111111]'
-              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+            className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'missing'
+              ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
+              : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
               }`}
           >
-            <p className="text-xs font-medium text-zinc-500">Not in DB</p>
-            <p className="mt-1 font-mono text-2xl font-semibold text-white">
+            <p className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Not in DB</p>
+            <p className="mt-1 font-mono text-2xl font-medium text-[var(--md-sys-color-on-surface)]">
               {data ? data.missingCount : '—'}
             </p>
           </button>
           <button
             type="button"
             onClick={() => handleChangeFilter('matched')}
-            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'matched'
-              ? 'border-white/40 bg-[#111111]'
-              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+            className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'matched'
+              ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
+              : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
               }`}
           >
-            <p className="text-xs font-medium text-zinc-500">In DB</p>
-            <p className="mt-1 font-mono text-2xl font-semibold text-zinc-300">
+            <p className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">In DB</p>
+            <p className="mt-1 font-mono text-2xl font-medium text-[var(--md-sys-color-success)]">
               {data ? data.matchedCount : '—'}
             </p>
           </button>
           <button
             type="button"
             onClick={() => handleChangeFilter('all')}
-            className={`rounded-lg border p-4 text-left transition-colors ${dbFilter === 'all'
-              ? 'border-white/40 bg-[#111111]'
-              : 'border-white/[0.1] bg-[#0a0a0a] hover:border-white/25'
+            className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'all'
+              ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
+              : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
               }`}
           >
-            <p className="text-xs font-medium text-zinc-500">All Local .zip</p>
-            <p className="mt-1 font-mono text-2xl font-semibold text-zinc-300">
+            <p className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">All Local .zip</p>
+            <p className="mt-1 font-mono text-2xl font-medium text-[var(--md-sys-color-on-surface)]">
               {data ? data.totalLocalZips : '—'}
             </p>
           </button>
@@ -428,18 +474,18 @@ export function ModsDashboard() {
 
         {/* Environment info + view toggle + search */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 flex-col gap-0.5 text-xs text-zinc-500">
+          <div className="flex min-w-0 flex-col gap-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
             <div className="flex items-center gap-2 truncate">
-              <span className="shrink-0 text-zinc-600">MODS_DIR</span>
-              <code className="truncate font-mono text-zinc-300">
+              <span className="shrink-0 text-[var(--md-sys-color-outline)]">MODS_DIR</span>
+              <code className="truncate font-mono text-[var(--md-sys-color-on-surface)]">
                 {data?.modsDir ?? 'Loading…'}
               </code>
             </div>
             {data && (
-              <div className="flex items-center gap-3 text-zinc-500">
+              <div className="flex items-center gap-3 text-[var(--md-sys-color-on-surface-variant)]">
                 <span>
                   DB:{' '}
-                  <code className="font-mono text-zinc-400">
+                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
                     {data.databaseName ?? 'default'}
                   </code>
                 </span>
@@ -453,7 +499,7 @@ export function ModsDashboard() {
             <div
               role="tablist"
               aria-label="Database status filter"
-              className="inline-flex h-9 items-center rounded-md border border-white/[0.12] bg-[#0a0a0a] p-0.5"
+              className="inline-flex h-10 items-center rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-1"
             >
               {(
                 [
@@ -468,14 +514,45 @@ export function ModsDashboard() {
                   role="tab"
                   aria-selected={dbFilter === tab.id}
                   onClick={() => handleChangeFilter(tab.id)}
-                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${dbFilter === tab.id
-                    ? 'bg-zinc-800 text-white'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                  className={`rounded-full px-3 py-1 font-mono text-xs transition-colors ${dbFilter === tab.id
+                    ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                     }`}
                 >
                   {tab.label}
                 </button>
               ))}
+            </div>
+
+            <div
+              role="group"
+              aria-label="View mode"
+              className="inline-flex h-10 items-center rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => handleChangeViewMode('list')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'list'
+                  ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                  }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>List</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'card'}
+                onClick={() => handleChangeViewMode('card')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'card'
+                  ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                  }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Card</span>
+              </button>
             </div>
 
             <input
@@ -488,40 +565,40 @@ export function ModsDashboard() {
               }}
               placeholder="Filter mods…"
               aria-label="Filter mods"
-              className="h-9 w-full rounded-md border border-white/[0.12] bg-[#0a0a0a] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-white/40 focus:outline-none sm:w-56"
+              className="h-10 w-full rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none sm:w-56"
             />
           </div>
         </section>
 
         {/* Error state */}
         {error && (
-          <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-4 text-sm text-red-300">
-            <p className="font-medium text-red-200">Scan failed</p>
-            <p className="mt-1 font-mono text-xs text-red-300/90">{error}</p>
+          <div className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-error-container)]">
+            <p className="font-medium">Scan failed</p>
+            <p className="mt-1 font-mono text-xs opacity-90">{error}</p>
           </div>
         )}
 
         {/* Missing folder notice */}
         {!loading && !error && data && !data.modsDirExists && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-200">
+          <div className="rounded-2xl border border-[var(--md-sys-color-warning)]/40 bg-[var(--md-sys-color-warning-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-warning-container)]">
             Configured <code className="font-mono">MODS_DIR</code> does not exist:{' '}
             <code className="font-mono">{data.modsDir}</code>
           </div>
         )}
 
         {/* Results */}
-        <section className="overflow-hidden rounded-lg border border-white/[0.1] bg-[#0a0a0a]">
+        <section className="overflow-hidden rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)]">
           {/* Selection toolbar */}
           {!loading && data && data.modsDirExists && filteredMods.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-black/50 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] px-5 py-3">
               <div className="flex items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-400 select-none">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)] select-none">
                   <input
                     ref={selectAllRef}
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={handleToggleSelectPage}
-                    className="h-4 w-4 rounded border-white/25 bg-black accent-white"
+                    className="h-4 w-4 rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
                   />
                   <span>
                     {selectedIds.size > 0
@@ -536,7 +613,7 @@ export function ModsDashboard() {
                     <button
                       type="button"
                       onClick={handleSelectAllFiltered}
-                      className="font-mono text-[11px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                      className="font-mono text-[11px] text-[var(--md-sys-color-primary)] underline-offset-2 hover:underline"
                     >
                       Select all {filteredMods.length}
                     </button>
@@ -546,7 +623,7 @@ export function ModsDashboard() {
                   <button
                     type="button"
                     onClick={() => setSelectedIds(new Set())}
-                    className="font-mono text-[11px] text-zinc-500 hover:text-zinc-300"
+                    className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
                   >
                     Clear
                   </button>
@@ -561,7 +638,7 @@ export function ModsDashboard() {
                     setHoveredPreview(null);
                     setDeleteTargets(selectedMods);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-red-500/35 bg-red-950/30 px-3 py-1 font-mono text-xs text-red-200 transition-colors hover:border-red-500/60 hover:bg-red-950/50"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-error-container)] px-3.5 py-1.5 font-mono text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Delete Selected ({selectedMods.length})</span>
@@ -571,24 +648,42 @@ export function ModsDashboard() {
           )}
 
           {loading && !data ? (
-            <div className="divide-y divide-white/[0.08]">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="flex items-center justify-between px-4 py-4">
-                  <div className="flex flex-col gap-2">
-                    <div className="h-4 w-56 animate-pulse rounded bg-zinc-800" />
-                    <div className="h-3 w-80 animate-pulse rounded bg-zinc-900" />
+            viewMode === 'card' ? (
+              <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)]"
+                  >
+                    <div className="aspect-video w-full animate-pulse bg-[var(--md-sys-color-surface-container-high)]" />
+                    <div className="space-y-2.5 p-4">
+                      <div className="h-4 w-3/4 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                      <div className="h-3 w-1/2 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                      <div className="h-3 w-full animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                    </div>
                   </div>
-                  <div className="h-5 w-20 animate-pulse rounded bg-zinc-800" />
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div key={index} className="flex items-center justify-between px-5 py-4">
+                    <div className="flex flex-col gap-2">
+                      <div className="h-4 w-56 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                      <div className="h-3 w-80 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                    </div>
+                    <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                  </div>
+                ))}
+              </div>
+            )
           ) : !data || !data.modsDirExists ? (
-            <div className="px-6 py-12 text-center text-sm text-zinc-500">
+            <div className="px-6 py-12 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
               No mods to display.
             </div>
           ) : filteredMods.length === 0 ? (
             <div className="px-6 py-12 text-center">
-              <p className="text-sm font-medium text-zinc-200">
+              <p className="text-sm font-medium text-[var(--md-sys-color-on-surface)]">
                 {activeList.length === 0
                   ? dbFilter === 'missing'
                     ? 'All local .zip mods are already in MongoDB'
@@ -597,20 +692,153 @@ export function ModsDashboard() {
                       : 'No local .zip mods found in MODS_DIR'
                   : 'No mods match your filter'}
               </p>
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                 {activeList.length === 0
                   ? `${data.matchedCount} of ${data.totalLocalZips} local archives matched.`
                   : 'Try clearing the search query.'}
               </p>
             </div>
+          ) : viewMode === 'card' ? (
+            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+              {paginatedMods.map((mod) => {
+                const isSelected = selectedIds.has(mod.id);
+                const firstPreview = mod.info.previewImages[0];
+                return (
+                  <article
+                    key={mod.id}
+                    className={`group flex flex-col overflow-hidden rounded-2xl border transition-all ${isSelected
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
+                      : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)]/60'
+                      }`}
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)]">
+                      <Link
+                        href={`/mods/${mod.id}`}
+                        className="block h-full w-full focus:outline-none"
+                      >
+                        {firstPreview ? (
+                          <Image
+                            unoptimized
+                            src={`/api/mods/${encodeURIComponent(mod.id)}/preview?entry=${encodeURIComponent(firstPreview)}`}
+                            alt={mod.info.title || mod.fileName}
+                            fill
+                            className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
+                            <ImageIcon className="h-6 w-6" />
+                            <span className="font-mono text-[11px]">No preview</span>
+                          </div>
+                        )}
+                      </Link>
+
+                      <label className="absolute left-2.5 top-2.5 flex cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/70 p-1.5 backdrop-blur-md">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelectOne(mod.id)}
+                          aria-label={`Select ${mod.fileName}`}
+                          className="h-3.5 w-3.5 cursor-pointer rounded border-white/25 bg-black accent-[var(--md-sys-color-primary)]"
+                        />
+                      </label>
+
+                      <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        {mod.info.previewImages.length > 1 && (
+                          <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white backdrop-blur-md">
+                            {mod.info.previewImages.length} imgs
+                          </span>
+                        )}
+                        {mod.inDatabase ? (
+                          <span className="rounded-full bg-[var(--md-sys-color-success-container)]/95 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-success-container)] backdrop-blur-md">
+                            In DB
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[var(--md-sys-color-warning-container)]/95 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-warning-container)] backdrop-blur-md">
+                            Not in DB
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-1 flex-col gap-2.5 p-4">
+                      <Link
+                        href={`/mods/${mod.id}`}
+                        className="group/link block min-w-0 focus:outline-none"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="truncate text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover/link:underline">
+                            {mod.info.title || mod.fileName}
+                          </h3>
+                          <span className="shrink-0 rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                            {mod.info.category}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                          <span className="truncate">{mod.fileName}</span>
+                          {mod.info.version && <span>v{mod.info.version}</span>}
+                          {mod.info.author && (
+                            <span className="truncate text-[var(--md-sys-color-outline)]">
+                              • by {mod.info.author}
+                            </span>
+                          )}
+                        </div>
+                      </Link>
+
+                      <div className="flex items-center gap-2">
+                        <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                          {mod.expectedDownloadLink}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(mod)}
+                          className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
+                        >
+                          {copiedId === mod.id ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+
+                      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3">
+                        <span className="truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                          {formatBytes(mod.sizeBytes)} • {formatDate(mod.modifiedAt)}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Link
+                            href={`/mods/${mod.id}`}
+                            className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
+                          >
+                            Details →
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setHoveredPreview(null);
+                              setDeleteTargets([mod]);
+                            }}
+                            aria-label={`Delete ${mod.fileName} from local folder`}
+                            title="Delete from local folder"
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           ) : (
-            <ul className="divide-y divide-white/[0.08]">
+            <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
               {paginatedMods.map((mod) => {
                 const isSelected = selectedIds.has(mod.id);
                 return (
                   <li
                     key={mod.id}
-                    className={`flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]'
+                    className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected
+                      ? 'bg-[var(--md-sys-color-primary-container)]/20'
+                      : 'hover:bg-[var(--md-sys-color-surface-container-high)]/60'
                       }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -619,7 +847,7 @@ export function ModsDashboard() {
                         checked={isSelected}
                         onChange={() => handleToggleSelectOne(mod.id)}
                         aria-label={`Select ${mod.fileName}`}
-                        className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-white/25 bg-black accent-white"
+                        className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
                       />
 
                       <div className="min-w-0 flex-1">
@@ -632,45 +860,47 @@ export function ModsDashboard() {
                               onMouseEnter={(event) => handleNameHover(event, mod)}
                               onMouseMove={(event) => handleNameHover(event, mod)}
                               onMouseLeave={() => setHoveredPreview(null)}
-                              className="truncate font-mono text-sm font-medium text-white group-hover:underline"
+                              className="truncate font-mono text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover:underline"
                             >
                               {mod.fileName}
                             </span>
-                            <span className="rounded border border-white/[0.1] bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                            <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                               {mod.info.category}
                             </span>
                             {mod.info.version && (
-                              <span className="font-mono text-xs text-zinc-500">
+                              <span className="font-mono text-xs text-[var(--md-sys-color-outline)]">
                                 v{mod.info.version}
                               </span>
                             )}
                           </div>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                             {mod.info.title && (
                               <span
                                 onMouseEnter={(event) => handleNameHover(event, mod)}
                                 onMouseMove={(event) => handleNameHover(event, mod)}
                                 onMouseLeave={() => setHoveredPreview(null)}
-                                className="truncate text-zinc-300"
+                                className="truncate text-[var(--md-sys-color-on-surface)]"
                               >
                                 {mod.info.title}
                               </span>
                             )}
                             {mod.info.author && (
-                              <span className="text-zinc-500">by {mod.info.author}</span>
+                              <span className="text-[var(--md-sys-color-outline)]">
+                                by {mod.info.author}
+                              </span>
                             )}
                           </div>
                         </Link>
 
                         <div className="mt-1.5 flex items-center gap-2">
-                          <code className="truncate font-mono text-[11px] text-zinc-500">
+                          <code className="truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
                             {mod.expectedDownloadLink}
                           </code>
                           <button
                             type="button"
                             onClick={() => void handleCopy(mod)}
-                            className="shrink-0 rounded border border-white/[0.1] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 transition-colors hover:border-white/30 hover:text-white"
+                            className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
                           >
                             {copiedId === mod.id ? 'Copied' : 'Copy'}
                           </button>
@@ -678,20 +908,20 @@ export function ModsDashboard() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-4 pl-7 text-xs text-zinc-400 sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
+                    <div className="flex shrink-0 items-center gap-4 pl-7 text-xs text-[var(--md-sys-color-on-surface-variant)] sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
                       <div className="flex items-center gap-2">
                         {mod.inDatabase ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-success-container)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-success-container)]">
                             In DB
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[11px] text-amber-300">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-warning-container)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-warning-container)]">
                             Not in DB
                           </span>
                         )}
                         <Link
                           href={`/mods/${mod.id}`}
-                          className="rounded border border-white/[0.12] px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-white/30 hover:text-white"
+                          className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
                         >
                           Details →
                         </Link>
@@ -704,13 +934,13 @@ export function ModsDashboard() {
                           }}
                           aria-label={`Delete ${mod.fileName} from local folder`}
                           title="Delete from local folder"
-                          className="inline-flex items-center gap-1 rounded border border-red-500/25 bg-red-950/20 px-2 py-0.5 font-mono text-[11px] text-red-300 transition-colors hover:border-red-500/50 hover:bg-red-950/40"
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
                         >
                           <Trash2 className="h-3 w-3" />
                           <span>Delete</span>
                         </button>
                       </div>
-                      <span className="font-mono text-[11px] text-zinc-500">
+                      <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
                         {formatBytes(mod.sizeBytes)} • {formatDate(mod.modifiedAt)}
                       </span>
                     </div>
@@ -722,12 +952,12 @@ export function ModsDashboard() {
 
           {/* Pagination footer */}
           {!loading && data && data.modsDirExists && filteredMods.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-black/40 px-4 py-3 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] px-5 py-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
               <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] text-zinc-500">
+                <span className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
                   Showing {rangeStart}–{rangeEnd} of {filteredMods.length}
                 </span>
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
                   <span>Per page</span>
                   <select
                     value={pageSize}
@@ -735,7 +965,7 @@ export function ModsDashboard() {
                       setPageSize(Number(event.target.value));
                       setPage(1);
                     }}
-                    className="h-7 rounded border border-white/[0.12] bg-[#0a0a0a] px-1.5 font-mono text-xs text-zinc-200 focus:border-white/40 focus:outline-none"
+                    className="h-8 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-2.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                   >
                     {PAGE_SIZE_OPTIONS.map((size) => (
                       <option key={size} value={size}>
@@ -751,7 +981,7 @@ export function ModsDashboard() {
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage(Math.max(1, safePage - 1))}
-                  className="h-7 rounded border border-white/[0.12] bg-[#0a0a0a] px-2.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="h-8 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Prev
                 </button>
@@ -759,7 +989,7 @@ export function ModsDashboard() {
                   entry === 'ellipsis' ? (
                     <span
                       key={`ellipsis-${idx}`}
-                      className="px-1.5 font-mono text-[11px] text-zinc-600"
+                      className="px-1.5 font-mono text-[11px] text-[var(--md-sys-color-outline)]"
                     >
                       …
                     </span>
@@ -769,9 +999,9 @@ export function ModsDashboard() {
                       type="button"
                       onClick={() => setPage(entry)}
                       aria-current={entry === safePage ? 'page' : undefined}
-                      className={`h-7 min-w-7 rounded border px-2 font-mono text-[11px] transition-colors ${entry === safePage
-                        ? 'border-white bg-white text-black'
-                        : 'border-white/[0.12] bg-[#0a0a0a] text-zinc-400 hover:border-white/30 hover:text-white'
+                      className={`h-8 min-w-8 rounded-full px-2.5 font-mono text-[11px] font-medium transition-colors ${entry === safePage
+                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                        : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-high)]'
                         }`}
                     >
                       {entry}
@@ -782,7 +1012,7 @@ export function ModsDashboard() {
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage(Math.min(totalPages, safePage + 1))}
-                  className="h-7 rounded border border-white/[0.12] bg-[#0a0a0a] px-2.5 font-mono text-[11px] text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="h-8 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Next
                 </button>
@@ -802,9 +1032,9 @@ export function ModsDashboard() {
           <div
             aria-hidden="true"
             style={{ left: previewPosition.left, top: previewPosition.top }}
-            className="pointer-events-none fixed z-40 w-[272px] overflow-hidden rounded-lg border border-white/[0.18] bg-[#0a0a0a] shadow-2xl"
+            className="pointer-events-none fixed z-40 w-[272px] overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] shadow-2xl"
           >
-            <div className="relative aspect-video w-full overflow-hidden bg-zinc-950">
+            <div className="relative aspect-video w-full overflow-hidden bg-[var(--md-sys-color-surface-container-lowest)]">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={`${hoveredPreview.mod.id}-${activeEntry}`}
@@ -826,7 +1056,7 @@ export function ModsDashboard() {
 
               {images.length > 1 && (
                 <>
-                  <span className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                  <span className="absolute right-2 top-2 rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white">
                     {activeIndex + 1} / {images.length}
                   </span>
                   <motion.div
@@ -834,16 +1064,16 @@ export function ModsDashboard() {
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: 1 }}
                     transition={{ duration: 5, ease: 'linear' }}
-                    className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/90"
+                    className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[var(--md-sys-color-primary)]"
                   />
                 </>
               )}
             </div>
-            <div className="border-t border-white/[0.08] px-3 py-2">
-              <p className="truncate text-xs font-medium text-white">
+            <div className="border-t border-[var(--md-sys-color-outline-variant)]/60 px-3.5 py-2.5">
+              <p className="truncate text-xs font-medium text-[var(--md-sys-color-on-surface)]">
                 {hoveredPreview.mod.info.title}
               </p>
-              <p className="truncate font-mono text-[10px] text-zinc-500">
+              <p className="truncate font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
                 {hoveredPreview.mod.fileName}
               </p>
             </div>
@@ -863,38 +1093,38 @@ export function ModsDashboard() {
               setDeleteError(null);
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-xl border border-white/[0.15] bg-[#0a0a0a] p-5"
+            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
           >
-            <h2 className="text-sm font-semibold text-white">
+            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
               {deleteTargets.length === 1
                 ? 'Delete local mod file?'
                 : `Delete ${deleteTargets.length} local mod files?`}
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
               {deleteTargets.length === 1 ? (
                 <>
                   This permanently removes{' '}
-                  <code className="font-mono text-zinc-200">
+                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
                     {deleteTargets[0].fileName}
                   </code>{' '}
-                  from <code className="font-mono text-zinc-300">{data?.modsDir}</code>.
+                  from <code className="font-mono text-[var(--md-sys-color-on-surface)]">{data?.modsDir}</code>.
                   MongoDB records will not be modified.
                 </>
               ) : (
                 <>
                   This permanently removes {deleteTargets.length} `.zip` files from{' '}
-                  <code className="font-mono text-zinc-300">{data?.modsDir}</code>.
+                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">{data?.modsDir}</code>.
                   MongoDB records will not be modified.
                 </>
               )}
             </p>
 
             {deleteTargets.length > 1 && (
-              <ul className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-md border border-white/[0.08] bg-black p-2.5 font-mono text-[11px] text-zinc-300">
+              <ul className="mt-3 max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
                 {deleteTargets.map((item) => (
                   <li key={item.id} className="truncate">
                     {item.fileName}
@@ -904,10 +1134,10 @@ export function ModsDashboard() {
             )}
 
             {deleteError && (
-              <p className="mt-3 font-mono text-xs text-red-300">{deleteError}</p>
+              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
             )}
 
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <div className="mt-6 flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={deleting}
@@ -915,7 +1145,7 @@ export function ModsDashboard() {
                   setDeleteTargets([]);
                   setDeleteError(null);
                 }}
-                className="h-8 rounded-md border border-white/[0.14] bg-black px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:opacity-50"
+                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -923,7 +1153,7 @@ export function ModsDashboard() {
                 type="button"
                 disabled={deleting}
                 onClick={() => void handleConfirmDelete()}
-                className="h-8 rounded-md bg-red-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-60"
+                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
               >
                 {deleting
                   ? 'Deleting…'

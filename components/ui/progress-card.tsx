@@ -19,13 +19,13 @@ const formatFileSize = (bytes: number): string => {
 };
 
 const cardVariants = cva(
-  "relative flex w-full max-w-md items-center space-x-4 overflow-hidden rounded-lg border bg-card p-4 text-card-foreground shadow-sm transition-all",
+  "relative flex w-full max-w-md items-center space-x-4 overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface-container-high)] p-4 text-[var(--md-sys-color-on-surface)] shadow-sm transition-all",
   {
     variants: {
       status: {
-        uploading: "border-border",
-        complete: "border-green-500/50",
-        error: "border-destructive/50",
+        uploading: "border-[var(--md-sys-color-outline-variant)]",
+        complete: "border-[var(--md-sys-color-success)]/50 bg-[var(--md-sys-color-success-container)]/40",
+        error: "border-[var(--md-sys-color-error)]/50 bg-[var(--md-sys-color-error-container)]/40",
       },
     },
     defaultVariants: {
@@ -90,25 +90,29 @@ const UploadProgressCard = React.forwardRef<
         {...props}
       >
         {/* Status Icon */}
-        <div className="shrink-0 text-muted-foreground">
+        <div className="shrink-0 text-[var(--md-sys-color-on-surface-variant)]">
           {isComplete
-            ? completeIcon || <CheckCircle2 className="h-8 w-8 text-green-500" />
-            : icon || <UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
+            ? completeIcon || (
+                <CheckCircle2 className="h-7 w-7 text-[var(--md-sys-color-success)]" />
+              )
+            : icon || (
+                <UploadCloud className="h-7 w-7 animate-pulse text-[var(--md-sys-color-primary)]" />
+              )}
         </div>
 
         {/* File Details & Progress Bar */}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{fileName}</p>
-          <div className="mt-2 space-y-1">
-            <Progress value={clampedProgress} className="h-2" />
-            <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+          <div className="mt-2 space-y-1.5">
+            <Progress value={clampedProgress} className="h-1.5" />
+            <div className="flex justify-between gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
               <span className="truncate">
                 {detailText ??
                   (isComplete
                     ? `Uploaded ${formatFileSize(fileSize)}`
                     : `Uploading ${formatFileSize(uploadedSize)} of ${formatFileSize(fileSize)}`)}
               </span>
-              <span className="shrink-0">
+              <span className="shrink-0 font-mono">
                 {statusText ??
                   (status === "error"
                     ? "Upload failed"
@@ -126,7 +130,7 @@ const UploadProgressCard = React.forwardRef<
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7 shrink-0"
+            className="h-8 w-8 shrink-0"
             onClick={onCancel}
             aria-label="Cancel operation"
           >
@@ -140,4 +144,3 @@ const UploadProgressCard = React.forwardRef<
 UploadProgressCard.displayName = "UploadProgressCard";
 
 export { UploadProgressCard };
-

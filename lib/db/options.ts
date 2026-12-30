@@ -28,16 +28,22 @@ function normalizeDistinctValues(values: unknown[]): string[] {
 export async function getModFieldOptions(): Promise<ModFieldOptions> {
   await connectToDatabase();
 
-  const [modTypes, lowerCats, upperCats, lowerBrands, upperBrands] = await Promise.all([
-    ModModel.distinct('mod-type'),
-    ModModel.distinct('category'),
-    ModModel.distinct('Category'),
-    ModModel.distinct('brand'),
-    ModModel.distinct('Brand'),
-  ]);
+  const [modTypesUnderscore, modTypesHyphen, lowerCats, upperCats, lowerBrands, upperBrands] =
+    await Promise.all([
+      ModModel.distinct('mod_type'),
+      ModModel.distinct('mod-type'),
+      ModModel.distinct('category'),
+      ModModel.distinct('Category'),
+      ModModel.distinct('brand'),
+      ModModel.distinct('Brand'),
+    ]);
 
   const categoryValues =
-    modTypes.length > 0 ? modTypes : [...lowerCats, ...upperCats];
+    modTypesUnderscore.length > 0
+      ? [...modTypesUnderscore, ...modTypesHyphen]
+      : modTypesHyphen.length > 0
+        ? modTypesHyphen
+        : [...lowerCats, ...upperCats];
 
   return {
     categories: normalizeDistinctValues(categoryValues),

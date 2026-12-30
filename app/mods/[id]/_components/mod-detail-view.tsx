@@ -695,7 +695,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
       if (!response.ok) {
         throw new Error(payload.error || `Delete failed (${response.status})`);
       }
-      router.push('/');
+      router.push('/local');
       router.refresh();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete local file.');
@@ -837,25 +837,25 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
   }
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
+    <div className="bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)]">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-8">
         {/* Top bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] pb-5">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)] pb-5">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-sm text-zinc-400 transition-colors hover:text-white"
+              href="/local"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
             >
               <span aria-hidden="true">←</span>
-              <span>Back</span>
+              <span>Local Mods</span>
             </Link>
             {detail && (
               <>
-                <span className="text-zinc-700">/</span>
-                <code className="truncate font-mono text-sm text-white">
+                <span className="text-[var(--md-sys-color-outline)]">/</span>
+                <code className="truncate font-mono text-sm font-medium text-[var(--md-sys-color-on-surface)]">
                   {detail.fileName}
                 </code>
-                <span className="hidden font-mono text-xs text-zinc-500 sm:inline">
+                <span className="hidden font-mono text-xs text-[var(--md-sys-color-on-surface-variant)] sm:inline">
                   {formatBytes(detail.sizeBytes)} • {formatDate(detail.modifiedAt)}
                 </span>
               </>
@@ -865,16 +865,16 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
           {detail && (
             <div className="flex items-center gap-2">
               {r2Uploaded && (
-                <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[11px] text-sky-300">
+                <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-primary-container)]">
                   In R2
                 </span>
               )}
               {detail.inDatabase ? (
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                <span className="rounded-full bg-[var(--md-sys-color-success-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-success-container)]">
                   In DB
                 </span>
               ) : (
-                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[11px] text-amber-300">
+                <span className="rounded-full bg-[var(--md-sys-color-warning-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-warning-container)]">
                   Not in DB
                 </span>
               )}
@@ -884,7 +884,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   setDeleteError(null);
                   setDeleteOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-red-500/25 bg-red-950/20 px-2.5 py-1 font-mono text-[11px] text-red-300 transition-colors hover:border-red-500/50 hover:bg-red-950/40"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-error-container)]/70 px-3 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>Delete Local</span>
@@ -895,23 +895,23 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
         {loading ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr]">
-            <div className="h-96 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
-            <div className="h-96 animate-pulse rounded-lg border border-white/[0.1] bg-[#0a0a0a]" />
+            <div className="h-96 animate-pulse rounded-3xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container)]" />
+            <div className="h-96 animate-pulse rounded-3xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container)]" />
           </div>
         ) : error ? (
-          <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-5 text-sm text-red-300">
-            <p className="font-medium text-red-200">Unable to load mod</p>
-            <p className="mt-1 font-mono text-xs text-red-300/90">{error}</p>
+          <div className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-5 text-sm text-[var(--md-sys-color-on-error-container)]">
+            <p className="font-medium">Unable to load mod</p>
+            <p className="mt-1 font-mono text-xs opacity-90">{error}</p>
           </div>
         ) : detail ? (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[3fr_2fr]">
             {/* Left 60%: Images + Publish to Mods Haven */}
             <div className="flex flex-col gap-6">
-              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+              <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-medium text-white">Images</h2>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">Images</h2>
+                  <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                     Drag between Main and Secondary, drop local files, or open Select to
                     choose from all {allImages.length} images.
                   </p>
@@ -932,14 +932,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="rounded-md border border-white/[0.14] bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/30 hover:text-white"
+                    className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]"
                   >
                     + Add Custom Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setImageModalOpen(true)}
-                    className="rounded-md bg-white px-3.5 py-1.5 text-xs font-medium text-black transition-colors hover:bg-zinc-200"
+                    className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-4 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
                   >
                     Select Images ({allImages.length})
                   </button>
@@ -955,20 +955,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   onDragLeave={() => setMainDropActive(false)}
                   onDrop={handleMainDrop}
-                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${mainDropActive
-                    ? 'border-white bg-white/[0.04]'
-                    : 'border-white/[0.12] bg-black'
+                  className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${mainDropActive
+                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
+                    : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
                     }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                       Main Image
                     </span>
                     {mainImage && (
                       <button
                         type="button"
                         onClick={() => setMainImageId(null)}
-                        className="font-mono text-[11px] text-zinc-500 transition-colors hover:text-red-300"
+                        className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
                       >
                         Clear
                       </button>
@@ -986,7 +986,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         setDraggedImageId(null);
                         setDragOverImageId(null);
                       }}
-                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-md border border-white/[0.08] bg-zinc-950 active:cursor-grabbing"
+                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
                     >
                       <Image
                         unoptimized
@@ -996,7 +996,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         className="object-cover"
                       />
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 py-2">
-                        <p className="truncate font-mono text-[11px] text-zinc-200">
+                        <p className="truncate font-mono text-[11px] text-white">
                           {mainImage.label}
                         </p>
                       </div>
@@ -1005,7 +1005,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     <button
                       type="button"
                       onClick={() => setImageModalOpen(true)}
-                      className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500 transition-colors hover:border-white/30 hover:text-zinc-300"
+                      className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
                     >
                       Drop an image here or click Select Images
                     </button>
@@ -1020,20 +1020,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   }}
                   onDragLeave={() => setSecondaryDropActive(false)}
                   onDrop={handleSecondaryDrop}
-                  className={`flex aspect-square flex-col rounded-lg border p-3 transition-colors ${secondaryDropActive
-                    ? 'border-white bg-white/[0.04]'
-                    : 'border-white/[0.12] bg-black'
+                  className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${secondaryDropActive
+                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
+                    : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
                     }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                       Secondary Image ({secondaryImages.length})
                     </span>
                     {secondaryImages.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setSecondaryImageIds([])}
-                        className="font-mono text-[11px] text-zinc-500 transition-colors hover:text-red-300"
+                        className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
                       >
                         Clear
                       </button>
@@ -1044,7 +1044,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     <button
                       type="button"
                       onClick={() => setImageModalOpen(true)}
-                      className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-white/[0.15] px-4 text-center text-xs text-zinc-500 transition-colors hover:border-white/30 hover:text-zinc-300"
+                      className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
                     >
                       Drop images here or click Select Images
                     </button>
@@ -1059,7 +1059,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         setDraggedImageId(null);
                         setDragOverImageId(null);
                       }}
-                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-md border border-white/[0.08] bg-zinc-950 active:cursor-grabbing"
+                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
                     >
                       <Image
                         unoptimized
@@ -1069,21 +1069,21 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         className="object-cover"
                       />
                       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 py-2">
-                        <p className="truncate font-mono text-[11px] text-zinc-200">
+                        <p className="truncate font-mono text-[11px] text-white">
                           {secondaryImages[0].label}
                         </p>
                         <div className="flex shrink-0 items-center gap-2">
                           <button
                             type="button"
                             onClick={() => selectAsMain(secondaryImages[0].id)}
-                            className="rounded border border-white/20 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200 hover:border-white/40 hover:text-white"
+                            className="rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[10px] text-white hover:bg-black"
                           >
                             Make Main
                           </button>
                           <button
                             type="button"
                             onClick={() => removeFromSecondary(secondaryImages[0].id)}
-                            className="font-mono text-xs text-zinc-400 hover:text-red-300"
+                            className="font-mono text-xs text-white/80 hover:text-[var(--md-sys-color-error)]"
                           >
                             ×
                           </button>
@@ -1113,9 +1113,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             setDraggedImageId(null);
                             setDragOverImageId(null);
                           }}
-                          className={`flex cursor-grab flex-col overflow-hidden rounded-md border bg-zinc-950 transition-colors active:cursor-grabbing ${dragOverImageId === img.id
-                            ? 'border-white'
-                            : 'border-white/[0.1] hover:border-white/25'
+                          className={`flex cursor-grab flex-col overflow-hidden rounded-xl border bg-[var(--md-sys-color-surface-container)] transition-colors active:cursor-grabbing ${dragOverImageId === img.id
+                            ? 'border-[var(--md-sys-color-primary)]'
+                            : 'border-[var(--md-sys-color-outline-variant)]/60 hover:border-[var(--md-sys-color-outline)]'
                             }`}
                         >
                           <div className="relative aspect-square w-full">
@@ -1127,18 +1127,18 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                               className="object-cover"
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] px-2 py-1">
+                          <div className="flex items-center justify-between gap-1 border-t border-[var(--md-sys-color-outline-variant)]/50 px-2 py-1">
                             <button
                               type="button"
                               onClick={() => selectAsMain(img.id)}
-                              className="font-mono text-[10px] text-zinc-400 transition-colors hover:text-white"
+                              className="font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-primary)]"
                             >
                               Make Main
                             </button>
                             <button
                               type="button"
                               onClick={() => removeFromSecondary(img.id)}
-                              className="font-mono text-[10px] text-zinc-500 transition-colors hover:text-red-300"
+                              className="font-mono text-[10px] text-[var(--md-sys-color-outline)] transition-colors hover:text-[var(--md-sys-color-error)]"
                             >
                               ×
                             </button>
@@ -1152,22 +1152,22 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
               </section>
 
               {/* 6. Publish to Mods Haven */}
-              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+              <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-medium text-white">
+                      <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
                         Publish to Mods Haven
                       </h2>
-                      <p className="mt-0.5 text-xs text-zinc-500">
+                      <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                         Uploads selected images and submits metadata directly to{' '}
-                        <code className="font-mono text-zinc-400">modshaven.com</code>.
+                        <code className="font-mono text-[var(--md-sys-color-on-surface)]">modshaven.com</code>.
                       </p>
                     </div>
                     <span
-                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${detail.site.configured
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                          : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium ${detail.site.configured
+                          ? 'bg-[var(--md-sys-color-success-container)] text-[var(--md-sys-color-on-success-container)]'
+                          : 'bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)]'
                         }`}
                     >
                       {detail.site.configured ? 'Site Auth Ready' : 'Missing Site Auth'}
@@ -1176,12 +1176,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-xs font-medium text-zinc-400">Game</span>
+                      <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                        Game
+                      </span>
                       <select
                         value={game}
                         onChange={(event) => setGame(event.target.value as SiteGame)}
                         disabled={sitePublishing}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none disabled:opacity-50"
+                        className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none disabled:opacity-50"
                       >
                         <option value="BeamNG.drive">BeamNG.drive</option>
                         <option value="Assetto Corsa">Assetto Corsa</option>
@@ -1193,9 +1195,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         type="button"
                         onClick={() => void handlePublishToSite()}
                         disabled={sitePublishing || !detail.site.configured}
-                        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#ff6600] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#e55c00] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        <Globe className="h-3.5 w-3.5" />
+                        <Globe className="h-4 w-4" />
                         <span>
                           {sitePublishing ? 'Uploading to Site…' : 'Upload to Site'}
                         </span>
@@ -1204,7 +1206,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   </div>
 
                   {!detail.site.configured && (
-                    <p className="font-mono text-xs text-amber-300">
+                    <p className="font-mono text-xs text-[var(--md-sys-color-warning)]">
                       Add SITE_USERNAME and SITE_PASSWORD to .env to enable site uploads.
                     </p>
                   )}
@@ -1237,22 +1239,22 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                               : `${Math.round(siteProgress)}%`
                         }
                         onCancel={handleCancelSitePublish}
-                        className="max-w-none bg-black"
-                        icon={<Globe className="h-8 w-8 animate-pulse text-[#ff6600]" />}
+                        className="max-w-none"
+                        icon={<Globe className="h-7 w-7 animate-pulse text-[var(--md-sys-color-primary)]" />}
                         completeIcon={
-                          <CheckCircle2 className="h-8 w-8 text-emerald-400" />
+                          <CheckCircle2 className="h-7 w-7 text-[var(--md-sys-color-success)]" />
                         }
                       />
                     )}
                   </AnimatePresence>
 
                   {siteError && (
-                    <p className="font-mono text-xs text-red-300">{siteError}</p>
+                    <p className="font-mono text-xs text-[var(--md-sys-color-error)]">{siteError}</p>
                   )}
 
                   {siteResult && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-950/20 px-3 py-2.5">
-                      <span className="font-mono text-xs text-emerald-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-success)]/40 bg-[var(--md-sys-color-success-container)]/40 px-4 py-3">
+                      <span className="font-mono text-xs text-[var(--md-sys-color-on-success-container)]">
                         {siteResult.message}
                       </span>
                       {siteResult.modUrl && (
@@ -1260,7 +1262,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           href={siteResult.modUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-xs text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary)] px-3.5 py-1 font-mono text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
                         >
                           <span>View on Site</span>
                           <ExternalLink className="h-3 w-3" />
@@ -1275,35 +1277,35 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
             {/* Right 40%: All Other Editable Fields */}
             <div className="flex flex-col gap-6">
               {/* 2, 3, 4: Editable Metadata Fields */}
-              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+              <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {/* 2. Name */}
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-zinc-400">Name</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Name</span>
                     <input
                       type="text"
                       value={name}
                       onChange={(event) => setName(event.target.value)}
                       placeholder="Mod name"
-                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                     />
                   </label>
 
                   {/* 2. Author */}
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-zinc-400">Author</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Author</span>
                     <input
                       type="text"
                       value={author}
                       onChange={(event) => setAuthor(event.target.value)}
                       placeholder="Author name"
-                      className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                     />
                   </label>
 
                   {/* 3. Category Dropdown */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-zinc-400">Category</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Category</span>
                     {categoryCustomMode ? (
                       <div className="flex gap-2">
                         <input
@@ -1311,12 +1313,12 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           value={category}
                           onChange={(event) => setCategory(event.target.value)}
                           placeholder="Enter custom category"
-                          className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                          className="h-10 flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setCategoryCustomMode(false)}
-                          className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
+                          className="h-10 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-3.5 text-xs text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)]"
                         >
                           List
                         </button>
@@ -1333,7 +1335,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             setCategory(val);
                           }
                         }}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
+                        className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                       >
                         <option value="">Select category…</option>
                         {categoryOptions.map((opt) => (
@@ -1348,7 +1350,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
                   {/* 3. Brand Dropdown */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-zinc-400">Brand</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Brand</span>
                     {brandCustomMode ? (
                       <div className="flex gap-2">
                         <input
@@ -1356,12 +1358,12 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           value={brand}
                           onChange={(event) => setBrand(event.target.value)}
                           placeholder="Enter custom brand"
-                          className="h-9 flex-1 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                          className="h-10 flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setBrandCustomMode(false)}
-                          className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-xs text-zinc-400 hover:text-white"
+                          className="h-10 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-3.5 text-xs text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)]"
                         >
                           List
                         </button>
@@ -1378,7 +1380,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             setBrand(val);
                           }
                         }}
-                        className="h-9 rounded-md border border-white/[0.12] bg-black px-3 text-sm text-white focus:border-white/40 focus:outline-none"
+                        className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                       >
                         <option value="">Select brand…</option>
                         {brandOptions.map((opt) => (
@@ -1396,7 +1398,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="mod-description"
-                        className="text-xs font-medium text-zinc-400"
+                        className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]"
                       >
                         Description
                       </label>
@@ -1407,7 +1409,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             value={selectedGeminiModel}
                             onChange={(event) => setSelectedGeminiModel(event.target.value)}
                             disabled={aiGenerating}
-                            className="h-7 rounded-md border border-white/[0.12] bg-black px-2 font-mono text-[11px] text-zinc-300 focus:border-white/40 focus:outline-none disabled:opacity-50"
+                            className="h-8 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none disabled:opacity-50"
                           >
                             {detail.gemini.models.map((modelName) => (
                               <option key={modelName} value={modelName}>
@@ -1420,10 +1422,10 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           type="button"
                           onClick={() => void handleGenerateDescription()}
                           disabled={aiGenerating}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.18] bg-zinc-900 px-2.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-tertiary-container)] px-3.5 text-xs font-medium text-[var(--md-sys-color-on-tertiary-container)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Sparkles
-                            className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-pulse text-sky-400' : 'text-zinc-300'}`}
+                            className={`h-3.5 w-3.5 ${aiGenerating ? 'animate-pulse' : ''}`}
                           />
                           <span>{aiGenerating ? 'Generating…' : 'Generate with AI'}</span>
                         </button>
@@ -1435,31 +1437,31 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
                       placeholder="Mod description"
-                      className="rounded-md border border-white/[0.12] bg-black p-3 text-sm leading-relaxed text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                      className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3.5 text-sm leading-relaxed text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                     />
                     {aiUsedModel && (
-                      <p className="font-mono text-[11px] text-emerald-300">
+                      <p className="font-mono text-[11px] text-[var(--md-sys-color-success)]">
                         Generated using {aiUsedModel}
                       </p>
                     )}
                     {aiError && (
-                      <p className="font-mono text-xs text-red-300">{aiError}</p>
+                      <p className="font-mono text-xs text-[var(--md-sys-color-error)]">{aiError}</p>
                     )}
                   </div>
                 </div>
               </section>
 
               {/* 5. Download Link (R2) & VirusTotal Link */}
-              <section className="rounded-lg border border-white/[0.1] bg-[#0a0a0a] p-5">
+              <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
                 <div className="flex flex-col gap-5">
                   {/* Download Link */}
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="download-link" className="text-xs font-medium text-zinc-400">
+                      <label htmlFor="download-link" className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
                         Download Link (Cloudflare R2)
                       </label>
                       {r2Uploaded && (
-                        <span className="font-mono text-[11px] text-sky-300">
+                        <span className="font-mono text-[11px] text-[var(--md-sys-color-primary)]">
                           Uploaded to R2
                         </span>
                       )}
@@ -1472,14 +1474,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         value={downloadLink}
                         onChange={(event) => setDownloadLink(event.target.value)}
                         placeholder="https://download.modshaven.com/..."
-                        className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                        className="h-10 w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => void handleCopyValue(downloadLink, 'download')}
                           disabled={!downloadLink}
-                          className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                          className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 font-mono text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {copiedField === 'download' ? 'Copied' : 'Copy'}
                         </button>
@@ -1487,7 +1489,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           type="button"
                           onClick={() => void handleUploadToR2()}
                           disabled={r2Uploading}
-                          className="h-8 rounded-md bg-white px-4 text-xs font-medium text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="h-9 rounded-full bg-[var(--md-sys-color-secondary-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {r2Uploading
                             ? 'Uploading…'
@@ -1506,24 +1508,24 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           progress={r2Progress}
                           status={r2UploadStatus}
                           onCancel={handleCancelR2Upload}
-                          className="mt-2 max-w-none bg-black"
-                          icon={<UploadCloud className="h-8 w-8 animate-pulse text-sky-400" />}
+                          className="mt-2 max-w-none"
+                          icon={<UploadCloud className="h-7 w-7 animate-pulse text-[var(--md-sys-color-primary)]" />}
                         />
                       )}
                     </AnimatePresence>
                     {r2Error && (
-                      <p className="font-mono text-xs text-red-300">{r2Error}</p>
+                      <p className="font-mono text-xs text-[var(--md-sys-color-error)]">{r2Error}</p>
                     )}
                   </div>
 
                   {/* VirusTotal Link */}
                   <div className="flex flex-col gap-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label htmlFor="vt-link" className="text-xs font-medium text-zinc-400">
+                      <label htmlFor="vt-link" className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
                         VirusTotal Link
                       </label>
                       {vtResult && (
-                        <span className="font-mono text-[11px] text-emerald-300">
+                        <span className="font-mono text-[11px] text-[var(--md-sys-color-success)]">
                           {vtResult.status === 'existing' && vtResult.stats
                             ? `Report found: ${vtResult.stats.malicious} malicious / ${vtResult.stats.undetected + vtResult.stats.harmless} clean`
                             : 'Scan queued on VirusTotal'}
@@ -1538,14 +1540,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         value={virustotalLink}
                         onChange={(event) => setVirustotalLink(event.target.value)}
                         placeholder="https://www.virustotal.com/gui/file/..."
-                        className="h-9 w-full rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white/40 focus:outline-none"
+                        className="h-10 w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                       />
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => void handleCopyValue(virustotalLink, 'vt')}
                           disabled={!virustotalLink}
-                          className="h-8 rounded-md border border-white/[0.12] bg-black px-3 font-mono text-xs text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                          className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 font-mono text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {copiedField === 'vt' ? 'Copied' : 'Copy'}
                         </button>
@@ -1553,7 +1555,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           type="button"
                           onClick={() => void handleScanVirusTotal()}
                           disabled={vtScanning}
-                          className="h-8 rounded-md border border-white/[0.2] bg-zinc-900 px-4 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="h-9 rounded-full bg-[var(--md-sys-color-secondary-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {vtScanning ? 'Scanning…' : 'Scan VirusTotal'}
                         </button>
@@ -1590,14 +1592,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                                 : `${Math.round(vtProgress)}%`
                           }
                           onCancel={handleCancelVtScan}
-                          className="mt-2 max-w-none bg-black"
-                          icon={<Shield className="h-8 w-8 animate-pulse text-emerald-400" />}
-                          completeIcon={<ShieldCheck className="h-8 w-8 text-emerald-400" />}
+                          className="mt-2 max-w-none"
+                          icon={<Shield className="h-7 w-7 animate-pulse text-[var(--md-sys-color-success)]" />}
+                          completeIcon={<ShieldCheck className="h-7 w-7 text-[var(--md-sys-color-success)]" />}
                         />
                       )}
                     </AnimatePresence>
                     {vtError && (
-                      <p className="font-mono text-xs text-red-300">{vtError}</p>
+                      <p className="font-mono text-xs text-[var(--md-sys-color-error)]">{vtError}</p>
                     )}
                   </div>
                 </div>
@@ -1614,7 +1616,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
           aria-modal="true"
           aria-label="Select Mod Images"
           onClick={() => setImageModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(event) => event.stopPropagation()}
@@ -1628,15 +1630,15 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
               setModalDropActive(false);
               addLocalFiles(event.dataTransfer.files, 'modal');
             }}
-            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border bg-[#0a0a0a] transition-colors ${modalDropActive ? 'border-white' : 'border-white/[0.15]'
+            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[28px] border bg-[var(--md-sys-color-surface-container-high)] shadow-2xl transition-colors ${modalDropActive ? 'border-[var(--md-sys-color-primary)]' : 'border-[var(--md-sys-color-outline-variant)]'
               }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 px-6 py-4">
               <div>
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
                   All Images ({allImages.length})
                 </h3>
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                   Pick one Main image and any number of Secondary images, or drop custom
                   images here.
                 </p>
@@ -1646,25 +1648,25 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="rounded-md border border-white/[0.14] bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/30 hover:text-white"
+                  className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
                 >
                   + Add Custom Image
                 </button>
                 <button
                   type="button"
                   onClick={() => setImageModalOpen(false)}
-                  className="rounded-md bg-white px-3.5 py-1.5 text-xs font-medium text-black transition-colors hover:bg-zinc-200"
+                  className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
                 >
                   Done
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-6">
               {allImages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.15] px-6 py-16 text-center">
-                  <p className="text-sm text-zinc-300">No images in this archive yet</p>
-                  <p className="mt-1 text-xs text-zinc-500">
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-16 text-center">
+                  <p className="text-sm text-[var(--md-sys-color-on-surface)]">No images in this archive yet</p>
+                  <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                     Drop .png, .jpg, or .webp files here or click + Add Custom Image.
                   </p>
                 </div>
@@ -1678,14 +1680,14 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                     return (
                       <div
                         key={img.id}
-                        className={`flex flex-col overflow-hidden rounded-lg border bg-black transition-colors ${isMain
-                          ? 'border-white'
+                        className={`flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface-container)] transition-colors ${isMain
+                          ? 'border-[var(--md-sys-color-primary)]'
                           : isSecondary
-                            ? 'border-sky-500/60'
-                            : 'border-white/[0.1]'
+                            ? 'border-[var(--md-sys-color-tertiary)]'
+                            : 'border-[var(--md-sys-color-outline-variant)]/60'
                           }`}
                       >
-                        <div className="relative aspect-square w-full bg-zinc-950">
+                        <div className="relative aspect-square w-full bg-[var(--md-sys-color-surface-container-lowest)]">
                           <Image
                             unoptimized
                             src={img.src}
@@ -1693,17 +1695,17 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             fill
                             className="object-cover"
                           />
-                          <div className="absolute left-2 top-2 flex items-center gap-1.5">
-                            <span className="rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+                            <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] uppercase text-white">
                               {img.source === 'zip' ? 'ZIP' : 'Custom'}
                             </span>
                             {isMain && (
-                              <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-black">
+                              <span className="rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-primary)]">
                                 Main
                               </span>
                             )}
                             {isSecondary && (
-                              <span className="rounded bg-sky-500/90 px-1.5 py-0.5 font-mono text-[10px] font-medium text-black">
+                              <span className="rounded-full bg-[var(--md-sys-color-tertiary-container)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-tertiary-container)]">
                                 Secondary #{secIndex + 1}
                               </span>
                             )}
@@ -1713,16 +1715,16 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                               type="button"
                               onClick={() => deleteCustomImage(img.id)}
                               title="Remove custom image"
-                              className="absolute right-2 top-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-zinc-300 hover:text-red-300"
+                              className="absolute right-2.5 top-2.5 rounded-full bg-black/75 px-2 py-0.5 font-mono text-xs text-white hover:text-[var(--md-sys-color-error)]"
                             >
                               ×
                             </button>
                           )}
                         </div>
 
-                        <div className="flex flex-col gap-2 border-t border-white/[0.08] p-2.5">
+                        <div className="flex flex-col gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 p-3">
                           <p
-                            className="truncate font-mono text-[11px] text-zinc-400"
+                            className="truncate font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
                             title={img.label}
                           >
                             {img.label}
@@ -1731,9 +1733,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             <button
                               type="button"
                               onClick={() => selectAsMain(img.id)}
-                              className={`h-7 rounded text-xs font-medium transition-colors ${isMain
-                                ? 'bg-white text-black'
-                                : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                              className={`h-8 rounded-full text-xs font-medium transition-all ${isMain
+                                ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                                : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
                                 }`}
                             >
                               {isMain ? 'Main ✓' : 'Set Main'}
@@ -1741,9 +1743,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                             <button
                               type="button"
                               onClick={() => toggleSecondary(img.id)}
-                              className={`h-7 rounded text-xs font-medium transition-colors ${isSecondary
-                                ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
-                                : 'border border-white/[0.14] bg-zinc-900 text-zinc-300 hover:border-white/30 hover:text-white'
+                              className={`h-8 rounded-full text-xs font-medium transition-all ${isSecondary
+                                ? 'bg-[var(--md-sys-color-tertiary-container)] text-[var(--md-sys-color-on-tertiary-container)]'
+                                : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
                                 }`}
                             >
                               {isSecondary ? 'Secondary ✓' : 'Secondary'}
@@ -1772,25 +1774,27 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
               setDeleteError(null);
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-xl border border-white/[0.15] bg-[#0a0a0a] p-5"
+            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
           >
-            <h2 className="text-sm font-semibold text-white">Delete local mod file?</h2>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+              Delete local mod file?
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
               This permanently removes{' '}
-              <code className="font-mono text-zinc-200">{detail.fileName}</code> from{' '}
-              <code className="font-mono text-zinc-300">{detail.modsDir}</code>. MongoDB
+              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail.fileName}</code> from{' '}
+              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail.modsDir}</code>. MongoDB
               records will not be modified.
             </p>
 
             {deleteError && (
-              <p className="mt-3 font-mono text-xs text-red-300">{deleteError}</p>
+              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
             )}
 
-            <div className="mt-5 flex items-center justify-end gap-2">
+            <div className="mt-6 flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={deleting}
@@ -1798,7 +1802,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   setDeleteOpen(false);
                   setDeleteError(null);
                 }}
-                className="h-8 rounded-md border border-white/[0.14] bg-black px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-white/30 hover:text-white disabled:opacity-50"
+                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1806,7 +1810,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                 type="button"
                 disabled={deleting}
                 onClick={() => void handleConfirmDelete()}
-                className="h-8 rounded-md bg-red-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-60"
+                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
               >
                 {deleting ? 'Deleting…' : 'Delete Local File'}
               </button>
