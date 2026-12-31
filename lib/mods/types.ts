@@ -2,6 +2,15 @@ export type ModProcessingStatus = 'unprocessed' | 'processing' | 'published';
 
 export type ModCategory = 'vehicle' | 'map' | 'script' | 'other';
 
+export const DEFAULT_MOD_CATEGORIES = [
+  'car',
+  'truck',
+  'map',
+  'ui',
+  'environment',
+  'other',
+] as const;
+
 export interface ModInfo {
   title: string;
   extractedTitle: string | null;

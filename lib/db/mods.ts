@@ -316,3 +316,40 @@ export async function deleteDbModById(id: string): Promise<boolean> {
   return result.deletedCount === 1;
 }
 
+export async function deleteDbModsByIds(ids: string[]): Promise<{
+  deletedIds: string[];
+  notFoundIds: string[];
+}> {
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return { deletedIds: [], notFoundIds: [] };
+  }
+
+  const validObjectIds = uniqueIds
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  if (validObjectIds.length === 0) {
+    return { deletedIds: [], notFoundIds: uniqueIds };
+  }
+
+  await connectToDatabase();
+  const existingDocs = await ModModel.collection
+    .find({ _id: { $in: validObjectIds } }, { projection: { _id: 1 } })
+    .toArray();
+
+  const existingIdSet = new Set(
+    existingDocs.map((doc) => String(doc._id))
+  );
+  const deletedIds = uniqueIds.filter((id) => existingIdSet.has(id));
+  const notFoundIds = uniqueIds.filter((id) => !existingIdSet.has(id));
+
+  if (deletedIds.length > 0) {
+    await ModModel.collection.deleteMany({
+      _id: { $in: deletedIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    });
+  }
+
+  return { deletedIds, notFoundIds };
+}
+

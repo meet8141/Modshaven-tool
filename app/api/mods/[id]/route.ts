@@ -3,7 +3,7 @@ import { getModFieldOptions, type ModFieldOptions } from '@/lib/db/options';
 import { getGeminiConfigStatus } from '@/lib/gemini';
 import { getModDetailById } from '@/lib/mods/compare';
 import { deleteLocalModById } from '@/lib/mods/scanner';
-import type { ModDetail } from '@/lib/mods/types';
+import { DEFAULT_MOD_CATEGORIES, type ModDetail } from '@/lib/mods/types';
 import { checkR2ObjectExists } from '@/lib/r2';
 import { getSitePublishConfigStatus } from '@/lib/publish/site';
 
@@ -42,7 +42,10 @@ export async function GET(
     }
 
     const [fieldOptions, r2Status] = await Promise.all([
-      getModFieldOptions().catch((): ModFieldOptions => ({ categories: [], brands: [] })),
+      getModFieldOptions().catch((): ModFieldOptions => ({
+        categories: [...DEFAULT_MOD_CATEGORIES],
+        brands: [],
+      })),
       checkR2ObjectExists(detail.fileName).catch(() => null),
     ]);
 

@@ -8,18 +8,21 @@ import {
   List,
   Pencil,
   Star,
+  Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import type { DbModRecord } from '@/lib/db/mods';
 import type { ModFieldOptions } from '@/lib/db/options';
 import { formatDate } from '@/lib/format';
+import { DEFAULT_MOD_CATEGORIES } from '@/lib/mods/types';
 
 interface DbModsResponse {
   databaseName: string | null;
@@ -34,7 +37,7 @@ const VIEW_MODE_EVENT = 'modshaven:db-view-mode-change';
 const PAGE_SIZE_OPTIONS = [12, 24, 48, 96] as const;
 
 function subscribeViewMode(callback: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined') return () => { };
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === VIEW_MODE_STORAGE_KEY) {
       callback();
@@ -86,6 +89,17 @@ export function DbModsDashboard() {
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(24);
+  const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
+
+  // Multi-select & bulk delete
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deleteTargets, setDeleteTargets] = useState<DbModRecord[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
+  const lastClickedIdRef = useRef<string | null>(null);
+  const shiftKeyRef = useRef(false);
 
   const viewMode = useSyncExternalStore(
     subscribeViewMode,
@@ -112,6 +126,8 @@ export function DbModsDashboard() {
     try {
       const result = await fetchDbMods();
       setData(result);
+      setSelectedIds(new Set());
+      lastClickedIdRef.current = null;
       setPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load DB mods.');
@@ -141,6 +157,15 @@ export function DbModsDashboard() {
     };
   }, [fetchDbMods]);
 
+  function handleImageError(url: string) {
+    setFailedImages((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }
+
   function handleChangeViewMode(nextMode: ViewMode) {
     try {
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
@@ -158,10 +183,11 @@ export function DbModsDashboard() {
   }, [data]);
 
   const typeOptions = useMemo(() => {
-    if (!data) return [];
-    return Array.from(
-      new Set(data.mods.map((mod) => mod.mod_type.trim()).filter(Boolean))
-    ).sort((a, b) => a.localeCompare(b));
+    const combined = [
+      ...DEFAULT_MOD_CATEGORIES,
+      ...(data?.mods.map((mod) => mod.mod_type.trim()).filter(Boolean) ?? []),
+    ];
+    return Array.from(new Set(combined)).sort((a, b) => a.localeCompare(b));
   }, [data]);
 
   const filteredMods = useMemo(() => {
@@ -190,6 +216,149 @@ export function DbModsDashboard() {
     const start = (safePage - 1) * pageSize;
     return filteredMods.slice(start, start + pageSize);
   }, [filteredMods, safePage, pageSize]);
+
+  const allPageSelected =
+    paginatedMods.length > 0 &&
+    paginatedMods.every((mod) => selectedIds.has(mod.id));
+  const somePageSelected =
+    paginatedMods.some((mod) => selectedIds.has(mod.id)) && !allPageSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = somePageSelected;
+    }
+  }, [somePageSelected]);
+
+  useEffect(() => {
+    if (deleteTargets.length === 0) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !deleting) {
+        setDeleteTargets([]);
+        setDeleteError(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteTargets.length, deleting]);
+
+  const selectedMods = useMemo(() => {
+    if (!data || selectedIds.size === 0) return [];
+    const byId = new Map(data.mods.map((mod) => [mod.id, mod]));
+    const items: DbModRecord[] = [];
+    for (const id of selectedIds) {
+      const found = byId.get(id);
+      if (found) items.push(found);
+    }
+    return items;
+  }, [data, selectedIds]);
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+    lastClickedIdRef.current = null;
+  }
+
+  function toggleOne(modId: string) {
+    const shiftKey = shiftKeyRef.current;
+    shiftKeyRef.current = false;
+
+    if (shiftKey && lastClickedIdRef.current) {
+      const anchorIdx = paginatedMods.findIndex(
+        (mod) => mod.id === lastClickedIdRef.current
+      );
+      const targetIdx = paginatedMods.findIndex((mod) => mod.id === modId);
+      if (anchorIdx >= 0 && targetIdx >= 0) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        const shouldSelect = !selectedIds.has(modId);
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          for (let i = start; i <= end; i += 1) {
+            const id = paginatedMods[i].id;
+            if (shouldSelect) next.add(id);
+            else next.delete(id);
+          }
+          return next;
+        });
+        lastClickedIdRef.current = modId;
+        return;
+      }
+    }
+
+    lastClickedIdRef.current = modId;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(modId)) next.delete(modId);
+      else next.add(modId);
+      return next;
+    });
+  }
+
+  function togglePage() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        for (const mod of paginatedMods) next.delete(mod.id);
+      } else {
+        for (const mod of paginatedMods) next.add(mod.id);
+      }
+      return next;
+    });
+  }
+
+  function selectAllFiltered() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const mod of filteredMods) next.add(mod.id);
+      return next;
+    });
+  }
+
+  async function handleConfirmDelete() {
+    if (deleteTargets.length === 0) return;
+    setDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const idsToDelete = deleteTargets.map((item) => item.id);
+      const response = await fetch('/api/db/mods', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: idsToDelete }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        deletedIds?: string[];
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(payload.error || `Delete failed (${response.status})`);
+      }
+
+      const deletedSet = new Set(payload.deletedIds ?? idsToDelete);
+      setData((prev) => {
+        if (!prev) return prev;
+        const mods = prev.mods.filter((mod) => !deletedSet.has(mod.id));
+        return {
+          ...prev,
+          mods,
+          total: mods.length,
+        };
+      });
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedSet) next.delete(id);
+        return next;
+      });
+      setDeleteTargets([]);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Failed to delete selected DB mods.'
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const pageRange = useMemo(
     () => buildPageRange(safePage, totalPages),
@@ -239,6 +408,7 @@ export function DbModsDashboard() {
               value={gameFilter}
               onChange={(event) => {
                 setGameFilter(event.target.value);
+                clearSelection();
                 setPage(1);
               }}
               className="h-10 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
@@ -256,6 +426,7 @@ export function DbModsDashboard() {
               value={typeFilter}
               onChange={(event) => {
                 setTypeFilter(event.target.value);
+                clearSelection();
                 setPage(1);
               }}
               className="h-10 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
@@ -273,6 +444,7 @@ export function DbModsDashboard() {
               aria-pressed={featuredOnly}
               onClick={() => {
                 setFeaturedOnly((prev) => !prev);
+                clearSelection();
                 setPage(1);
               }}
               className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 font-mono text-xs transition-all ${featuredOnly
@@ -300,8 +472,8 @@ export function DbModsDashboard() {
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                   }`}
               >
-                <List className="h-3.5 w-3.5" />
-                <span>List</span>
+                <List className="h-4 w-4" />
+
               </button>
               <button
                 type="button"
@@ -312,8 +484,8 @@ export function DbModsDashboard() {
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                   }`}
               >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Card</span>
+                <LayoutGrid className="h-4 w-4" />
+
               </button>
             </div>
 
@@ -322,6 +494,7 @@ export function DbModsDashboard() {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
+                clearSelection();
                 setPage(1);
               }}
               placeholder="Search name, slug, author, brand…"
@@ -333,7 +506,10 @@ export function DbModsDashboard() {
 
         {/* Error state */}
         {error && (
-          <div className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-error-container)]">
+          <div
+            role="alert"
+            className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-error-container)]"
+          >
             <p className="font-medium">Failed to load DB mods</p>
             <p className="mt-1 font-mono text-xs opacity-90">{error}</p>
           </div>
@@ -341,6 +517,63 @@ export function DbModsDashboard() {
 
         {/* Results */}
         <section className="overflow-hidden rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)]">
+          {/* Selection toolbar */}
+          {!loading && filteredMods.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] px-5 py-3">
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)] select-none">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={togglePage}
+                    className="h-4 w-4 rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
+                  />
+                  <span>
+                    {selectedIds.size > 0
+                      ? `${selectedIds.size} selected`
+                      : `Select page (${paginatedMods.length})`}
+                  </span>
+                </label>
+
+                {filteredMods.length > 0 &&
+                  selectedIds.size < filteredMods.length && (
+                    <button
+                      type="button"
+                      onClick={selectAllFiltered}
+                      className="font-mono text-[11px] text-[var(--md-sys-color-primary)] underline-offset-2 hover:underline"
+                    >
+                      Select all {filteredMods.length}
+                    </button>
+                  )}
+
+                {selectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {selectedMods.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteTargets(selectedMods);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-error-container)] px-3.5 py-1.5 font-mono text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Selected ({selectedMods.length})</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {loading && !data ? (
             viewMode === 'card' ? (
               <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -381,170 +614,233 @@ export function DbModsDashboard() {
             </div>
           ) : viewMode === 'card' ? (
             <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
-              {paginatedMods.map((mod) => (
-                <article
-                  key={mod.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)] transition-all hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)]/60"
-                >
-                  <Link
-                    href={`/db/${mod.id}`}
-                    className="relative aspect-video w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)] focus:outline-none"
+              {paginatedMods.map((mod) => {
+                const isSelected = selectedIds.has(mod.id);
+                return (
+                  <article
+                    key={mod.id}
+                    className={`group flex flex-col overflow-hidden rounded-2xl border transition-all ${isSelected
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
+                      : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)]/60'
+                      }`}
                   >
-                    {mod.mod_image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={mod.mod_image}
-                        alt={mod.name}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
-                        <ImageIcon className="h-6 w-6" />
-                        <span className="font-mono text-[11px]">No image</span>
-                      </div>
-                    )}
+                    <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)]">
+                      <Link
+                        href={`/db/${mod.id}`}
+                        className="block h-full w-full focus:outline-none"
+                      >
+                        {mod.mod_image && !failedImages.has(mod.mod_image) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={mod.mod_image}
+                            alt={mod.name}
+                            loading="lazy"
+                            onError={() => handleImageError(mod.mod_image)}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
+                            <ImageIcon className="h-6 w-6" />
+                            <span className="font-mono text-[11px]">
+                              {mod.mod_image ? 'Image unavailable' : 'No image'}
+                            </span>
+                          </div>
+                        )}
+                      </Link>
 
-                    <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
-                      {mod.featured && (
-                        <span className="rounded-full bg-[var(--md-sys-color-warning-container)]/95 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-warning-container)] backdrop-blur-md">
-                          Featured
+                      <label className="absolute left-2.5 top-2.5 flex cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/70 p-1.5 backdrop-blur-md">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onMouseDown={(event) => {
+                            shiftKeyRef.current = event.shiftKey;
+                          }}
+                          onChange={() => toggleOne(mod.id)}
+                          aria-label={`Select ${mod.name}`}
+                          className="h-3.5 w-3.5 cursor-pointer rounded border-white/25 bg-black accent-[var(--md-sys-color-primary)]"
+                        />
+                      </label>
+
+                      <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        {mod.featured && (
+                          <span className="rounded-full bg-[var(--md-sys-color-warning-container)]/95 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-warning-container)] backdrop-blur-md">
+                            Featured
+                          </span>
+                        )}
+                        <span className="rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[14px] text-white backdrop-blur-md">
+                          {mod.mod_type}
                         </span>
-                      )}
-                      <span className="rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[10px] text-white backdrop-blur-md">
-                        {mod.mod_type}
-                      </span>
+                      </div>
                     </div>
-                  </Link>
 
-                  <div className="flex flex-1 flex-col gap-2 p-4">
-                    <Link
-                      href={`/db/${mod.id}`}
-                      className="group/title block min-w-0 focus:outline-none"
-                    >
-                      <h3 className="truncate text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover/title:underline">
-                        {mod.name}
-                      </h3>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                        {mod.brand} • {mod.game} • by {mod.author}
-                      </p>
-                    </Link>
+                    <div className="flex flex-1 flex-col gap-2 p-4">
+                      <Link
+                        href={`/db/${mod.id}`}
+                        className="group/title block min-w-0 focus:outline-none"
+                      >
+                        <h3 className="truncate text-md font-medium text-[var(--md-sys-color-on-surface)] group-hover/title:underline">
+                          {mod.name}
+                        </h3>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                          {mod.game} • by {mod.author}
+                        </p>
+                      </Link>
 
-                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3">
-                      <span className="truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-                        {mod.downloads.toLocaleString()} dl
-                        {mod.downloads_size ? ` • ${mod.downloads_size}` : ''}
-                      </span>
+                      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3">
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {mod.slug && (
+                            <a
+                              href={`https://www.modshaven.com/mods/${encodeURIComponent(mod.slug)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="View on modshaven.com"
+                              className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                            </a>
+                          )}
+                          <Link
+                            href={`/db/${mod.id}`}
+                            className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)] px-3.5 py-1 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Edit</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTargets([mod]);
+                            }}
+                            aria-label={`Delete ${mod.name} from MongoDB`}
+                            title="Delete from MongoDB"
+                            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-error)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
+              {paginatedMods.map((mod) => {
+                const isSelected = selectedIds.has(mod.id);
+                return (
+                  <li
+                    key={mod.id}
+                    className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected
+                      ? 'bg-[var(--md-sys-color-primary-container)]/20'
+                      : 'hover:bg-[var(--md-sys-color-surface-container-high)]/60'
+                      }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onMouseDown={(event) => {
+                          shiftKeyRef.current = event.shiftKey;
+                        }}
+                        onChange={() => toggleOne(mod.id)}
+                        aria-label={`Select ${mod.name}`}
+                        className="h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
+                      />
+                      <Link
+                        href={`/db/${mod.id}`}
+                        className="relative h-14 w-24 shrink-0 overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)]"
+                      >
+                        {mod.mod_image && !failedImages.has(mod.mod_image) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={mod.mod_image}
+                            alt={mod.name}
+                            loading="lazy"
+                            onError={() => handleImageError(mod.mod_image)}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[var(--md-sys-color-outline)]">
+                            <ImageIcon className="h-4 w-4" />
+                          </div>
+                        )}
+                      </Link>
+
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/db/${mod.id}`}
+                          className="group block focus:outline-none"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover:underline">
+                              {mod.name}
+                            </span>
+                            <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                              {mod.mod_type}
+                            </span>
+                            {mod.featured && (
+                              <span className="rounded-full bg-[var(--md-sys-color-warning-container)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-warning-container)]">
+                                Featured
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate font-mono text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                            {mod.brand} • {mod.game} • by {mod.author}
+                          </p>
+                        </Link>
+                        <p className="mt-1 truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                          /{mod.slug}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center justify-between gap-3 pl-7 sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
+                      <div className="flex items-center gap-2">
                         {mod.slug && (
                           <a
                             href={`https://www.modshaven.com/mods/${encodeURIComponent(mod.slug)}`}
                             target="_blank"
                             rel="noreferrer"
-                            title="View on modshaven.com"
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
+                            className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
                           >
+                            <span>Site</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
                         <Link
                           href={`/db/${mod.id}`}
-                          className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)] px-3.5 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
                         >
                           <Pencil className="h-3 w-3" />
                           <span>Edit</span>
                         </Link>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
-              {paginatedMods.map((mod) => (
-                <li
-                  key={mod.id}
-                  className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]/60 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                    <Link
-                      href={`/db/${mod.id}`}
-                      className="relative h-14 w-24 shrink-0 overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)]"
-                    >
-                      {mod.mod_image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={mod.mod_image}
-                          alt={mod.name}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[var(--md-sys-color-outline)]">
-                          <ImageIcon className="h-4 w-4" />
-                        </div>
-                      )}
-                    </Link>
-
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        href={`/db/${mod.id}`}
-                        className="group block focus:outline-none"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover:underline">
-                            {mod.name}
-                          </span>
-                          <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                            {mod.mod_type}
-                          </span>
-                          {mod.featured && (
-                            <span className="rounded-full bg-[var(--md-sys-color-warning-container)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-warning-container)]">
-                              Featured
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 truncate font-mono text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                          {mod.brand} • {mod.game} • by {mod.author}
-                        </p>
-                      </Link>
-                      <p className="mt-1 truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-                        /{mod.slug}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5">
-                    <div className="flex items-center gap-2">
-                      {mod.slug && (
-                        <a
-                          href={`https://www.modshaven.com/mods/${encodeURIComponent(mod.slug)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError(null);
+                            setDeleteTargets([mod]);
+                          }}
+                          aria-label={`Delete ${mod.name} from MongoDB`}
+                          title="Delete from MongoDB"
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-error)]"
                         >
-                          <span>Site</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                      <Link
-                        href={`/db/${mod.id}`}
-                        className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)] px-3.5 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        <span>Edit</span>
-                      </Link>
+                          <Trash2 className="h-3 w-3" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                      <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                        {mod.downloads.toLocaleString()} dl
+                        {mod.downloads_size ? ` • ${mod.downloads_size}` : ''}
+                        {mod.updatedAt ? ` • ${formatDate(mod.updatedAt)}` : ''}
+                      </span>
                     </div>
-                    <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-                      {mod.downloads.toLocaleString()} dl
-                      {mod.downloads_size ? ` • ${mod.downloads_size}` : ''}
-                      {mod.updatedAt ? ` • ${formatDate(mod.updatedAt)}` : ''}
-                    </span>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -619,6 +915,91 @@ export function DbModsDashboard() {
           )}
         </section>
       </div>
+
+      {/* Confirm DB Delete Modal (Single or Multi) */}
+      {deleteTargets.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm MongoDB mod deletion"
+          onClick={() => {
+            if (!deleting) {
+              setDeleteTargets([]);
+              setDeleteError(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+          >
+            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+              {deleteTargets.length === 1
+                ? 'Delete mod from MongoDB?'
+                : `Delete ${deleteTargets.length} mods from MongoDB?`}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+              {deleteTargets.length === 1 ? (
+                <>
+                  This permanently removes{' '}
+                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
+                    {deleteTargets[0].name}
+                  </code>{' '}
+                  from MongoDB. Local `.zip` and R2 files will not be deleted.
+                </>
+              ) : (
+                <>
+                  This permanently removes {deleteTargets.length} mod documents from
+                  MongoDB. Local `.zip` and R2 files will not be deleted.
+                </>
+              )}
+            </p>
+
+            {deleteTargets.length > 1 && (
+              <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
+                {deleteTargets.map((item) => (
+                  <li key={item.id} className="truncate">
+                    {item.name} ({item.slug})
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {deleteError && (
+              <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="mt-6 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setDeleteTargets([]);
+                  setDeleteError(null);
+                }}
+                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
+              >
+                {deleting
+                  ? 'Deleting…'
+                  : deleteTargets.length === 1
+                    ? 'Delete from DB'
+                    : `Delete ${deleteTargets.length} Mods`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

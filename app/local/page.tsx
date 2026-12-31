@@ -1,6 +1,5 @@
-import { ModsDashboard } from '../_components/mods-dashboard';
+import { redirect } from 'next/navigation';
 
-export default function LocalModsPage() {
-  return <ModsDashboard />;
+export default function LocalModsRedirectPage() {
+  redirect('/');
 }
-

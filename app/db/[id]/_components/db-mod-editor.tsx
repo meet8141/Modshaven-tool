@@ -17,6 +17,7 @@ import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import type { DbModRecord } from '@/lib/db/mods';
 import type { ModFieldOptions } from '@/lib/db/options';
 import { formatDate } from '@/lib/format';
+import { DEFAULT_MOD_CATEGORIES } from '@/lib/mods/types';
 
 interface DbModDetailResponse {
   mod: DbModRecord;
@@ -90,6 +91,7 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
 
   const hydrateFromRecord = useCallback(
     (record: DbModRecord, fieldOptions: ModFieldOptions) => {
@@ -155,7 +157,7 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
   }, [id, hydrateFromRecord]);
 
   const categoryOptions = useMemo(
-    () => mergeOptions(options.categories, modType),
+    () => mergeOptions([...DEFAULT_MOD_CATEGORIES, ...options.categories], modType),
     [options.categories, modType]
   );
 
@@ -220,6 +222,60 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
     adsMode,
   ]);
 
+  useEffect(() => {
+    if (!deleteOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !deleting) {
+        setDeleteOpen(false);
+        setDeleteError(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteOpen, deleting]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  function handleImageError(url: string) {
+    setFailedImages((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }
+
+  function validateClientFields(): string | null {
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2) return 'Mod name must be at least 2 characters long.';
+    if (trimmedName.length > 160) return 'Mod name cannot exceed 160 characters.';
+    const trimmedSlug = slug.trim();
+    if (!trimmedSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(trimmedSlug)) {
+      return 'Slug may only contain letters, numbers, and hyphens.';
+    }
+    if (!author.trim()) return 'Author is required.';
+    if (!modType.trim()) return 'Mod type / category is required.';
+    if (!description.trim()) return 'Description is required.';
+    const trimmedDownload = downloadLink.trim();
+    try {
+      const parsed = new URL(trimmedDownload);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return 'Download link must be a valid HTTP or HTTPS URL.';
+      }
+    } catch {
+      return 'Download link must be a valid HTTP or HTTPS URL.';
+    }
+    return null;
+  }
+
   function handleAddGalleryImage() {
     const trimmed = newImageUrl.trim();
     if (!trimmed) return;
@@ -244,6 +300,12 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
 
   async function handleSave() {
     if (!mod) return;
+    const clientError = validateClientFields();
+    if (clientError) {
+      setSaveError(clientError);
+      setSaveSuccess(null);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     setSaveSuccess(null);
@@ -378,8 +440,8 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
               <button
                 type="button"
                 onClick={() => void handleSave()}
-                disabled={saving}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={saving || !isDirty}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? 'Saving…' : 'Save Changes'}</span>
@@ -389,13 +451,20 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
         </header>
 
         {saveError && (
-          <div className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 px-4 py-3 font-mono text-xs text-[var(--md-sys-color-on-error-container)]">
+          <div
+            role="alert"
+            className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 px-4 py-3 font-mono text-xs text-[var(--md-sys-color-on-error-container)]"
+          >
             {saveError}
           </div>
         )}
 
         {saveSuccess && (
-          <div className="flex items-center gap-2 rounded-2xl border border-[var(--md-sys-color-success)]/40 bg-[var(--md-sys-color-success-container)]/40 px-4 py-3 font-mono text-xs text-[var(--md-sys-color-on-success-container)]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 rounded-2xl border border-[var(--md-sys-color-success)]/40 bg-[var(--md-sys-color-success-container)]/40 px-4 py-3 font-mono text-xs text-[var(--md-sys-color-on-success-container)]"
+          >
             <Check className="h-4 w-4 shrink-0" />
             <span>{saveSuccess}</span>
           </div>
@@ -426,17 +495,20 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
 
                 <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]">
                   <div className="relative aspect-video w-full bg-black">
-                    {modImage.trim() ? (
+                    {modImage.trim() && !failedImages.has(modImage.trim()) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={modImage.trim()}
                         alt={name || 'Primary mod image'}
+                        onError={() => handleImageError(modImage.trim())}
                         className="h-full w-full object-cover"
                       />
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
                         <ImageIcon className="h-6 w-6" />
-                        <span className="font-mono text-xs">No primary image URL</span>
+                        <span className="font-mono text-xs">
+                          {modImage.trim() ? 'Image unavailable' : 'No primary image URL'}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -501,14 +573,19 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
                         className="flex items-center gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] p-2.5"
                       >
                         <div className="h-12 w-20 shrink-0 overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-[var(--md-sys-color-surface-container-lowest)]">
-                          {url.trim() ? (
+                          {url.trim() && !failedImages.has(url.trim()) ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={url.trim()}
                               alt={`Gallery ${idx + 1}`}
+                              onError={() => handleImageError(url.trim())}
                               className="h-full w-full object-cover"
                             />
-                          ) : null}
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[var(--md-sys-color-outline)]">
+                              <ImageIcon className="h-4 w-4" />
+                            </div>
+                          )}
                         </div>
 
                         <input

@@ -1,3 +1,4 @@
+import { DEFAULT_MOD_CATEGORIES } from '../mods/types';
 import { connectToDatabase } from './mongodb';
 import { ModModel } from './models/mod';
 
@@ -46,7 +47,10 @@ export async function getModFieldOptions(): Promise<ModFieldOptions> {
         : [...lowerCats, ...upperCats];
 
   return {
-    categories: normalizeDistinctValues(categoryValues),
+    categories: normalizeDistinctValues([
+      ...DEFAULT_MOD_CATEGORIES,
+      ...categoryValues,
+    ]),
     brands: normalizeDistinctValues([...lowerBrands, ...upperBrands]),
   };
 }

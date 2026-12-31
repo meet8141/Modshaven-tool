@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { NextResponse, connection, type NextRequest } from 'next/server';
 import { deleteDbModById, getDbModById, updateDbModById } from '@/lib/db/mods';
 import { getModFieldOptions, type ModFieldOptions } from '@/lib/db/options';
+import { DEFAULT_MOD_CATEGORIES } from '@/lib/mods/types';
 
 export async function GET(
   _request: Request,
@@ -17,7 +18,10 @@ export async function GET(
   try {
     const [mod, options] = await Promise.all([
       getDbModById(id),
-      getModFieldOptions().catch((): ModFieldOptions => ({ categories: [], brands: [] })),
+      getModFieldOptions().catch((): ModFieldOptions => ({
+        categories: [...DEFAULT_MOD_CATEGORIES],
+        brands: [],
+      })),
     ]);
 
     if (!mod) {

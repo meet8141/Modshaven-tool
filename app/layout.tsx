@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Roboto, Roboto_Mono } from "next/font/google";
-import { AppNavbar } from "./_components/app-navbar";
+import { AppSidebar } from "./_components/app-sidebar";
 import "./globals.css";
 
 const roboto = Roboto({
@@ -27,9 +27,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${roboto.variable} ${robotoMono.variable} dark h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)]">
-        <AppNavbar />
-        <div className="flex-1">{children}</div>
+      <body className="flex min-h-full flex-col bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)] md:flex-row">
+        <AppSidebar />
+        <main className="min-w-0 flex-1">{children}</main>
       </body>
     </html>
   );

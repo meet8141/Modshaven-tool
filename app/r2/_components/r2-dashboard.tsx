@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatePresence } from 'framer-motion';
 import {
   ExternalLink,
   HardDrive,
@@ -15,6 +16,7 @@ import {
   useState,
   type DragEvent,
 } from 'react';
+import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
 import type { R2ObjectSummary } from '@/lib/r2';
 
@@ -27,6 +29,8 @@ interface R2ListApiResponse {
   publicUrl: string;
   totalCount: number;
   totalSizeBytes: number;
+  dbConnected?: boolean;
+  dbError?: string | null;
   objects: R2ObjectWithDb[];
 }
 
@@ -60,11 +64,18 @@ export function R2Dashboard() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadKey, setUploadKey] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState<
+    'uploading' | 'complete' | 'error' | null
+  >(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
 
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastClickedKeyRef = useRef<string | null>(null);
+  const shiftKeyRef = useRef(false);
+  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
 
   const fetchObjects = useCallback(async (): Promise<R2ListApiResponse> => {
     const response = await fetch('/api/r2', { cache: 'no-store' });
@@ -159,6 +170,33 @@ export function R2Dashboard() {
   }, [somePageSelected]);
 
   function toggleOne(key: string) {
+    const shiftKey = shiftKeyRef.current;
+    shiftKeyRef.current = false;
+
+    if (shiftKey && lastClickedKeyRef.current) {
+      const anchorIdx = paginatedObjects.findIndex(
+        (obj) => obj.key === lastClickedKeyRef.current
+      );
+      const targetIdx = paginatedObjects.findIndex((obj) => obj.key === key);
+      if (anchorIdx >= 0 && targetIdx >= 0) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        const shouldSelect = !selectedKeys.has(key);
+        setSelectedKeys((prev) => {
+          const next = new Set(prev);
+          for (let i = start; i <= end; i += 1) {
+            const k = paginatedObjects[i].key;
+            if (shouldSelect) next.add(k);
+            else next.delete(k);
+          }
+          return next;
+        });
+        lastClickedKeyRef.current = key;
+        return;
+      }
+    }
+
+    lastClickedKeyRef.current = key;
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -166,6 +204,30 @@ export function R2Dashboard() {
       return next;
     });
   }
+
+  function handleChangeDbFilter(nextFilter: R2DbFilter) {
+    setDbFilter(nextFilter);
+    setSelectedKeys(new Set());
+    lastClickedKeyRef.current = null;
+    setPage(1);
+  }
+
+  function selectAllFiltered() {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      for (const obj of filteredObjects) next.add(obj.key);
+      return next;
+    });
+  }
+
+  const selectedSizeBytes = useMemo(() => {
+    if (!data || selectedKeys.size === 0) return 0;
+    let total = 0;
+    for (const obj of data.objects) {
+      if (selectedKeys.has(obj.key)) total += obj.sizeBytes;
+    }
+    return total;
+  }, [data, selectedKeys]);
 
   function togglePage() {
     setSelectedKeys((prev) => {
@@ -285,11 +347,33 @@ export function R2Dashboard() {
     }
   }
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (deleteTargets.length > 0 && !deleting) {
+        setDeleteTargets([]);
+        setDeleteError(null);
+      } else if (renameTarget && !renaming) {
+        setRenameTarget(null);
+        setRenameError(null);
+      } else if (uploadOpen && !uploading) {
+        setUploadOpen(false);
+        setUploadError(null);
+      }
+    }
+    if (deleteTargets.length > 0 || renameTarget || uploadOpen) {
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+  }, [deleteTargets.length, deleting, renameTarget, renaming, uploadOpen, uploading]);
+
   function handleSelectUploadFile(file: File | null) {
     if (!file) return;
     setUploadFile(file);
     setUploadKey(file.name);
     setUploadError(null);
+    setUploadProgress(0);
+    setUploadStatus(null);
   }
 
   function handleUploadDrop(event: DragEvent<HTMLDivElement>) {
@@ -297,6 +381,14 @@ export function R2Dashboard() {
     setDropActive(false);
     const file = event.dataTransfer.files?.[0];
     if (file) handleSelectUploadFile(file);
+  }
+
+  function handleCancelUpload() {
+    uploadXhrRef.current?.abort();
+    uploadXhrRef.current = null;
+    setUploading(false);
+    setUploadStatus(null);
+    setUploadProgress(0);
   }
 
   async function handleConfirmUpload() {
@@ -307,30 +399,61 @@ export function R2Dashboard() {
 
     setUploading(true);
     setUploadError(null);
+    setUploadProgress(0);
+    setUploadStatus('uploading');
 
     try {
       const formData = new FormData();
       formData.set('file', uploadFile);
       formData.set('key', uploadKey.trim() || uploadFile.name);
 
-      const response = await fetch('/api/r2', {
-        method: 'POST',
-        body: formData,
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        uploadXhrRef.current = xhr;
+        xhr.open('POST', '/api/r2');
+
+        xhr.upload.onprogress = (evt) => {
+          if (!evt.lengthComputable || evt.total <= 0) return;
+          const pct = Math.min(95, Math.round((evt.loaded / evt.total) * 95));
+          setUploadProgress(pct);
+        };
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            setUploadProgress(100);
+            setUploadStatus('complete');
+            resolve();
+            return;
+          }
+          try {
+            const payload = JSON.parse(xhr.responseText || '{}') as { error?: string };
+            reject(new Error(payload.error || `Upload failed (${xhr.status})`));
+          } catch {
+            reject(new Error(`Upload failed (${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Network error while uploading to R2.'));
+        xhr.onabort = () => reject(new Error('Upload cancelled.'));
+        xhr.send(formData);
       });
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(payload.error || `Upload failed (${response.status})`);
-      }
 
       setUploadOpen(false);
       setUploadFile(null);
       setUploadKey('');
+      setUploadStatus(null);
+      setUploadProgress(0);
       await handleRefresh();
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to upload to R2.');
+      if (err instanceof Error && err.message === 'Upload cancelled.') {
+        setUploadStatus(null);
+        setUploadProgress(0);
+      } else {
+        setUploadStatus('error');
+        setUploadError(err instanceof Error ? err.message : 'Failed to upload to R2.');
+      }
     } finally {
+      uploadXhrRef.current = null;
       setUploading(false);
     }
   }
@@ -367,9 +490,11 @@ export function R2Dashboard() {
                 setUploadError(null);
                 setUploadFile(null);
                 setUploadKey('');
+                setUploadProgress(0);
+                setUploadStatus(null);
                 setUploadOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] px-4 text-xs font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
+              className="inline-flex min-h-[44px] sm:min-h-0 sm:h-9 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] px-4 text-xs font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
             >
               <UploadCloud className="h-3.5 w-3.5" />
               <span>Upload File</span>
@@ -389,10 +514,7 @@ export function R2Dashboard() {
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <button
             type="button"
-            onClick={() => {
-              setDbFilter('all');
-              setPage(1);
-            }}
+            onClick={() => handleChangeDbFilter('all')}
             className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'all'
               ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
               : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
@@ -405,10 +527,7 @@ export function R2Dashboard() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setDbFilter('in_db');
-              setPage(1);
-            }}
+            onClick={() => handleChangeDbFilter('in_db')}
             className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'in_db'
               ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
               : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
@@ -421,10 +540,7 @@ export function R2Dashboard() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setDbFilter('orphan');
-              setPage(1);
-            }}
+            onClick={() => handleChangeDbFilter('orphan')}
             className={`rounded-2xl border p-4 text-left transition-all ${dbFilter === 'orphan'
               ? 'border-[var(--md-sys-color-primary)]/60 bg-[var(--md-sys-color-primary-container)]/35'
               : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)]'
@@ -444,28 +560,74 @@ export function R2Dashboard() {
         </section>
 
         {/* Search & filter bar */}
-        <section className="flex flex-wrap items-center justify-between gap-3">
+        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
             Public Base URL:{' '}
             <code className="font-mono text-[var(--md-sys-color-on-surface)]">
               {data?.publicUrl ?? 'Loading…'}
             </code>
           </div>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Filter R2 keys…"
-            aria-label="Filter R2 keys"
-            className="h-10 w-full rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none sm:w-64"
-          />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="R2 database filter"
+              className="inline-flex h-10 items-center rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-1"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'in_db', label: 'In DB' },
+                  { id: 'orphan', label: 'Not in DB (in R2)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={dbFilter === tab.id}
+                  onClick={() => handleChangeDbFilter(tab.id)}
+                  className={`rounded-full px-3 py-1 font-mono text-xs transition-colors ${dbFilter === tab.id
+                    ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                    }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setSelectedKeys(new Set());
+                lastClickedKeyRef.current = null;
+                setPage(1);
+              }}
+              placeholder="Filter R2 keys…"
+              aria-label="Filter R2 keys"
+              className="h-10 w-full rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none sm:w-64"
+            />
+          </div>
         </section>
 
+        {data && data.dbConnected === false && (
+          <div className="rounded-2xl border border-[var(--md-sys-color-warning)]/40 bg-[var(--md-sys-color-warning-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-warning-container)]">
+            <p className="font-medium">MongoDB comparison unavailable</p>
+            <p className="mt-1 font-mono text-xs opacity-90">
+              {data.dbError || 'Could not query MongoDB download links.'} All R2 objects are
+              currently marked as Not in DB — verify MongoDB connection before bulk deleting.
+            </p>
+          </div>
+        )}
+
         {error && (
-          <div className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-error-container)]">
+          <div
+            role="alert"
+            className="rounded-2xl border border-[var(--md-sys-color-error)]/40 bg-[var(--md-sys-color-error-container)]/40 p-4 text-sm text-[var(--md-sys-color-on-error-container)]"
+          >
             <p className="font-medium">R2 error</p>
             <p className="mt-1 font-mono text-xs opacity-90">{error}</p>
           </div>
@@ -486,10 +648,21 @@ export function R2Dashboard() {
                   />
                   <span>
                     {selectedKeys.size > 0
-                      ? `${selectedKeys.size} selected`
+                      ? `${selectedKeys.size} selected (${formatBytes(selectedSizeBytes)})`
                       : `Select page (${paginatedObjects.length})`}
                   </span>
                 </label>
+
+                {filteredObjects.length > 0 &&
+                  selectedKeys.size < filteredObjects.length && (
+                    <button
+                      type="button"
+                      onClick={selectAllFiltered}
+                      className="font-mono text-[11px] text-[var(--md-sys-color-primary)] underline-offset-2 hover:underline"
+                    >
+                      Select all {filteredObjects.length}
+                    </button>
+                  )}
 
                 {selectedKeys.size > 0 && (
                   <button
@@ -547,6 +720,9 @@ export function R2Dashboard() {
                       <input
                         type="checkbox"
                         checked={isSelected}
+                        onMouseDown={(event) => {
+                          shiftKeyRef.current = event.shiftKey;
+                        }}
                         onChange={() => toggleOne(obj.key)}
                         aria-label={`Select ${obj.key}`}
                         className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
@@ -588,7 +764,7 @@ export function R2Dashboard() {
                           href={obj.publicUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
                         >
                           <ExternalLink className="h-3 w-3" />
                           <span>Open</span>
@@ -600,7 +776,7 @@ export function R2Dashboard() {
                             setRenameValue(obj.key);
                             setRenameError(null);
                           }}
-                          className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
                         >
                           <Pencil className="h-3 w-3" />
                           <span>Rename</span>
@@ -611,7 +787,7 @@ export function R2Dashboard() {
                             setDeleteError(null);
                             setDeleteTargets([obj.key]);
                           }}
-                          className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-3 py-1 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
                         >
                           <Trash2 className="h-3 w-3" />
                           <span>Delete</span>
@@ -741,8 +917,24 @@ export function R2Dashboard() {
               />
             </label>
 
+            <AnimatePresence>
+              {uploadStatus !== null && uploadFile && (
+                <UploadProgressCard
+                  key="r2-modal-upload-progress"
+                  fileName={uploadKey.trim() || uploadFile.name}
+                  fileSize={uploadFile.size}
+                  progress={uploadProgress}
+                  status={uploadStatus}
+                  onCancel={handleCancelUpload}
+                  className="mt-4 max-w-none"
+                />
+              )}
+            </AnimatePresence>
+
             {uploadError && (
-              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{uploadError}</p>
+              <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
+                {uploadError}
+              </p>
             )}
 
             <div className="mt-6 flex items-center justify-end gap-2">
@@ -839,8 +1031,30 @@ export function R2Dashboard() {
                 : `Delete ${deleteTargets.length} objects from R2?`}
             </h2>
             <p className="mt-2 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              This permanently removes the selected file(s) from Cloudflare R2.
+              {deleteTargets.length === 1 ? (
+                <>
+                  This permanently removes{' '}
+                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
+                    {deleteTargets[0]}
+                  </code>{' '}
+                  from Cloudflare R2.
+                </>
+              ) : (
+                <>
+                  This permanently removes {deleteTargets.length} selected files from
+                  Cloudflare R2.
+                </>
+              )}
             </p>
+            {deleteTargets.length > 1 && (
+              <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
+                {deleteTargets.map((key) => (
+                  <li key={key} className="truncate">
+                    {key}
+                  </li>
+                ))}
+              </ul>
+            )}
             {deleteError && (
               <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
             )}

@@ -4,12 +4,47 @@ import { ModModel } from '@/lib/db/models/mod';
 import { extractFileKeyFromDownloadLink } from '@/lib/mods/compare';
 import {
   deleteR2Objects,
+  getR2Config,
   listR2Objects,
   renameR2Object,
   uploadBufferToR2,
 } from '@/lib/r2';
 
-async function getIndexedDbKeys(): Promise<Set<string>> {
+function extractR2KeyFromLink(rawLink: string, publicBaseUrl: string): string | null {
+  const fromCanonical = extractFileKeyFromDownloadLink(rawLink);
+  if (fromCanonical) return fromCanonical;
+
+  const trimmed = rawLink.trim();
+  if (!trimmed || !publicBaseUrl) return null;
+
+  try {
+    const base = new URL(publicBaseUrl);
+    const parsed = new URL(trimmed);
+    if (parsed.origin.toLowerCase() !== base.origin.toLowerCase()) {
+      return null;
+    }
+    const basePath = base.pathname.replace(/\/+$/, '');
+    let relPath = parsed.pathname;
+    if (basePath && relPath.toLowerCase().startsWith(basePath.toLowerCase())) {
+      relPath = relPath.slice(basePath.length);
+    }
+    try {
+      relPath = decodeURIComponent(relPath);
+    } catch {
+      // Keep raw path when percent-encoding is malformed
+    }
+    const clean = relPath.replace(/^\/+/, '').trim().toLowerCase();
+    return clean.length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getIndexedDbKeys(publicBaseUrl: string): Promise<{
+  dbConnected: boolean;
+  dbError: string | null;
+  keys: Set<string>;
+}> {
   try {
     await connectToDatabase();
     const docs = await ModModel.find(
@@ -20,13 +55,18 @@ async function getIndexedDbKeys(): Promise<Set<string>> {
     const keys = new Set<string>();
     for (const doc of docs) {
       if (typeof doc.download_link === 'string') {
-        const key = extractFileKeyFromDownloadLink(doc.download_link);
+        const key = extractR2KeyFromLink(doc.download_link, publicBaseUrl);
         if (key) keys.add(key);
       }
     }
-    return keys;
-  } catch {
-    return new Set<string>();
+    return { dbConnected: true, dbError: null, keys };
+  } catch (error) {
+    return {
+      dbConnected: false,
+      dbError:
+        error instanceof Error ? error.message : 'Unable to query MongoDB download links.',
+      keys: new Set<string>(),
+    };
   }
 }
 
@@ -35,19 +75,22 @@ export async function GET(request: NextRequest) {
 
   try {
     const prefix = request.nextUrl.searchParams.get('prefix') ?? undefined;
-    const [r2Result, dbKeys] = await Promise.all([
+    const config = getR2Config();
+    const [r2Result, dbResult] = await Promise.all([
       listR2Objects(prefix),
-      getIndexedDbKeys(),
+      getIndexedDbKeys(config.publicUrl),
     ]);
 
     const objects = r2Result.objects.map((item) => ({
       ...item,
-      inDatabase: dbKeys.has(item.key.trim().toLowerCase()),
+      inDatabase: dbResult.keys.has(item.key.trim().toLowerCase()),
     }));
 
     return NextResponse.json(
       {
         ...r2Result,
+        dbConnected: dbResult.dbConnected,
+        dbError: dbResult.dbError,
         objects,
       },
       { headers: { 'Cache-Control': 'no-store' } }

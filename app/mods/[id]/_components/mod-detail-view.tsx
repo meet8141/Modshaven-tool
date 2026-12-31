@@ -26,6 +26,7 @@ import {
 import type { ModDetailResponse } from '@/app/api/mods/[id]/route';
 import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
+import { DEFAULT_MOD_CATEGORIES } from '@/lib/mods/types';
 import type {
   SiteGame,
   SitePublishResult,
@@ -303,8 +304,53 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [imageModalOpen]);
 
+  useEffect(() => {
+    if (!deleteOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !deleting) {
+        setDeleteOpen(false);
+        setDeleteError(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteOpen, deleting]);
+
+  const hasUnsavedWork = useMemo(() => {
+    if (!detail || siteResult) return false;
+    return (
+      Boolean(mainImageId) ||
+      secondaryImageIds.length > 0 ||
+      name !== (detail.info.extractedTitle ?? '') ||
+      author !== (detail.info.author ?? '') ||
+      description !== (detail.info.description ?? '')
+    );
+  }, [
+    detail,
+    siteResult,
+    mainImageId,
+    secondaryImageIds.length,
+    name,
+    author,
+    description,
+  ]);
+
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedWork]);
+
   const categoryOptions = useMemo(
-    () => mergeOptions(detail?.fieldOptions.categories ?? [], category),
+    () =>
+      mergeOptions(
+        [...DEFAULT_MOD_CATEGORIES, ...(detail?.fieldOptions.categories ?? [])],
+        category
+      ),
     [detail, category]
   );
 
@@ -325,6 +371,49 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
         .filter((item): item is ModImageItem => Boolean(item)),
     [allImages, secondaryImageIds]
   );
+
+  const readinessChecks = useMemo(() => {
+    const trimmedName = name.trim();
+    const trimmedAuthor = author.trim();
+    const trimmedCategory = category.trim();
+    const trimmedBrand = brand.trim();
+    const trimmedDescription = description.trim();
+    const trimmedDownload = downloadLink.trim();
+    let hasValidDownloadUrl = false;
+    if (trimmedDownload) {
+      try {
+        const parsed = new URL(trimmedDownload);
+        hasValidDownloadUrl =
+          parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        hasValidDownloadUrl = false;
+      }
+    }
+
+    return [
+      { label: 'Main image', ready: Boolean(mainImage) },
+      {
+        label: 'Name (3+ chars)',
+        ready: trimmedName.length >= 3 && trimmedName.length <= 120,
+      },
+      {
+        label: 'Author',
+        ready: trimmedAuthor.length > 0 && trimmedAuthor.length <= 80,
+      },
+      { label: 'Category', ready: trimmedCategory.length > 0 },
+      { label: 'Brand', ready: trimmedBrand.length > 0 },
+      {
+        label: 'Description (20+ chars)',
+        ready: trimmedDescription.length >= 20,
+      },
+      { label: 'Download link (R2)', ready: hasValidDownloadUrl },
+    ];
+  }, [mainImage, name, author, category, brand, description, downloadLink]);
+
+  const allPublishRequirementsMet = readinessChecks.every((item) => item.ready);
+  const missingPublishLabels = readinessChecks
+    .filter((item) => !item.ready)
+    .map((item) => item.label);
 
   const addLocalFiles = useCallback(
     (fileList: FileList | null, target: 'main' | 'secondary' | 'modal') => {
@@ -695,7 +784,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
       if (!response.ok) {
         throw new Error(payload.error || `Delete failed (${response.status})`);
       }
-      router.push('/local');
+      router.push('/');
       router.refresh();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete local file.');
@@ -843,7 +932,7 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)] pb-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link
-              href="/local"
+              href="/"
               className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
             >
               <span aria-hidden="true">←</span>
@@ -908,247 +997,265 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
             {/* Left 60%: Images + Publish to Mods Haven */}
             <div className="flex flex-col gap-6">
               <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">Images</h2>
-                  <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                    Drag between Main and Secondary, drop local files, or open Select to
-                    choose from all {allImages.length} images.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    multiple
-                    className="hidden"
-                    onChange={(event) => {
-                      addLocalFiles(event.target.files, 'modal');
-                      event.target.value = '';
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]"
-                  >
-                    + Add Custom Image
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageModalOpen(true)}
-                    className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-4 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
-                  >
-                    Select Images ({allImages.length})
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* Left Square Panel: Main Image */}
-                <div
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setMainDropActive(true);
-                  }}
-                  onDragLeave={() => setMainDropActive(false)}
-                  onDrop={handleMainDrop}
-                  className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${mainDropActive
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
-                    : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
-                    }`}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                      Main Image
-                    </span>
-                    {mainImage && (
-                      <button
-                        type="button"
-                        onClick={() => setMainImageId(null)}
-                        className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
-                      >
-                        Clear
-                      </button>
-                    )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-primary-container)]">
+                        Step 1
+                      </span>
+                      <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
+                        Images <span className="text-[var(--md-sys-color-error)]">*</span>
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                      Drag between Main and Secondary, drop local files, or open Select to
+                      choose from all {allImages.length} images.
+                    </p>
                   </div>
 
-                  {mainImage ? (
-                    <div
-                      draggable
-                      onDragStart={(event) => {
-                        setDraggedImageId(mainImage.id);
-                        event.dataTransfer.setData('text/plain', mainImage.id);
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      className="hidden"
+                      onChange={(event) => {
+                        addLocalFiles(event.target.files, 'modal');
+                        event.target.value = '';
                       }}
-                      onDragEnd={() => {
-                        setDraggedImageId(null);
-                        setDragOverImageId(null);
-                      }}
-                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]"
                     >
-                      <Image
-                        unoptimized
-                        src={mainImage.src}
-                        alt={mainImage.label}
-                        fill
-                        className="object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 py-2">
-                        <p className="truncate font-mono text-[11px] text-white">
-                          {mainImage.label}
-                        </p>
+                      + Add Custom Image
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageModalOpen(true)}
+                      className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-4 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
+                    >
+                      Select Images ({allImages.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {/* Left Square Panel: Main Image */}
+                  <div
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setMainDropActive(true);
+                    }}
+                    onDragLeave={() => setMainDropActive(false)}
+                    onDrop={handleMainDrop}
+                    className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${mainDropActive
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
+                      : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
+                      }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                        Main Image
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {!mainImage && allImages.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => selectAsMain(allImages[0].id)}
+                            className="font-mono text-[11px] text-[var(--md-sys-color-primary)] hover:underline"
+                          >
+                            Use 1st image
+                          </button>
+                        )}
+                        {mainImage && (
+                          <button
+                            type="button"
+                            onClick={() => setMainImageId(null)}
+                            className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
+                          >
+                            Clear
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setImageModalOpen(true)}
-                      className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
-                    >
-                      Drop an image here or click Select Images
-                    </button>
-                  )}
-                </div>
 
-                {/* Right Square Panel: Secondary Image(s) */}
-                <div
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setSecondaryDropActive(true);
-                  }}
-                  onDragLeave={() => setSecondaryDropActive(false)}
-                  onDrop={handleSecondaryDrop}
-                  className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${secondaryDropActive
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
-                    : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
-                    }`}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                      Secondary Image ({secondaryImages.length})
-                    </span>
-                    {secondaryImages.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSecondaryImageIds([])}
-                        className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
+                    {mainImage ? (
+                      <div
+                        draggable
+                        onDragStart={(event) => {
+                          setDraggedImageId(mainImage.id);
+                          event.dataTransfer.setData('text/plain', mainImage.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedImageId(null);
+                          setDragOverImageId(null);
+                        }}
+                        className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
                       >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  {secondaryImages.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setImageModalOpen(true)}
-                      className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
-                    >
-                      Drop images here or click Select Images
-                    </button>
-                  ) : secondaryImages.length === 1 ? (
-                    <div
-                      draggable
-                      onDragStart={(event) => {
-                        setDraggedImageId(secondaryImages[0].id);
-                        event.dataTransfer.setData('text/plain', secondaryImages[0].id);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedImageId(null);
-                        setDragOverImageId(null);
-                      }}
-                      className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
-                    >
-                      <Image
-                        unoptimized
-                        src={secondaryImages[0].src}
-                        alt={secondaryImages[0].label}
-                        fill
-                        className="object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 py-2">
-                        <p className="truncate font-mono text-[11px] text-white">
-                          {secondaryImages[0].label}
-                        </p>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => selectAsMain(secondaryImages[0].id)}
-                            className="rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[10px] text-white hover:bg-black"
-                          >
-                            Make Main
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeFromSecondary(secondaryImages[0].id)}
-                            className="font-mono text-xs text-white/80 hover:text-[var(--md-sys-color-error)]"
-                          >
-                            ×
-                          </button>
+                        <Image
+                          unoptimized
+                          src={mainImage.src}
+                          alt={mainImage.label}
+                          fill
+                          className="object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 py-2">
+                          <p className="truncate font-mono text-[11px] text-white">
+                            {mainImage.label}
+                          </p>
                         </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto pr-0.5">
-                      {secondaryImages.map((img) => (
-                        <div
-                          key={img.id}
-                          draggable
-                          onDragStart={(event) => {
-                            setDraggedImageId(img.id);
-                            event.dataTransfer.setData('text/plain', img.id);
-                          }}
-                          onDragOver={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setDragOverImageId(img.id);
-                          }}
-                          onDragLeave={() => {
-                            setDragOverImageId((prev) => (prev === img.id ? null : prev));
-                          }}
-                          onDrop={(event) => handleSecondaryCardDrop(event, img.id)}
-                          onDragEnd={() => {
-                            setDraggedImageId(null);
-                            setDragOverImageId(null);
-                          }}
-                          className={`flex cursor-grab flex-col overflow-hidden rounded-xl border bg-[var(--md-sys-color-surface-container)] transition-colors active:cursor-grabbing ${dragOverImageId === img.id
-                            ? 'border-[var(--md-sys-color-primary)]'
-                            : 'border-[var(--md-sys-color-outline-variant)]/60 hover:border-[var(--md-sys-color-outline)]'
-                            }`}
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setImageModalOpen(true)}
+                        className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
+                      >
+                        Drop an image here or click Select Images
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Right Square Panel: Secondary Image(s) */}
+                  <div
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setSecondaryDropActive(true);
+                    }}
+                    onDragLeave={() => setSecondaryDropActive(false)}
+                    onDrop={handleSecondaryDrop}
+                    className={`flex aspect-square flex-col rounded-2xl border p-3 transition-colors ${secondaryDropActive
+                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/20'
+                      : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-lowest)]'
+                      }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                        Secondary Image ({secondaryImages.length})
+                      </span>
+                      {secondaryImages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSecondaryImageIds([])}
+                          className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-error)]"
                         >
-                          <div className="relative aspect-square w-full">
-                            <Image
-                              unoptimized
-                              src={img.src}
-                              alt={img.label}
-                              fill
-                              className="object-cover"
-                            />
-                          </div>
-                          <div className="flex items-center justify-between gap-1 border-t border-[var(--md-sys-color-outline-variant)]/50 px-2 py-1">
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {secondaryImages.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setImageModalOpen(true)}
+                        className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-4 text-center text-xs text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-on-surface)]"
+                      >
+                        Drop images here or click Select Images
+                      </button>
+                    ) : secondaryImages.length === 1 ? (
+                      <div
+                        draggable
+                        onDragStart={(event) => {
+                          setDraggedImageId(secondaryImages[0].id);
+                          event.dataTransfer.setData('text/plain', secondaryImages[0].id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedImageId(null);
+                          setDragOverImageId(null);
+                        }}
+                        className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50 bg-black active:cursor-grabbing"
+                      >
+                        <Image
+                          unoptimized
+                          src={secondaryImages[0].src}
+                          alt={secondaryImages[0].label}
+                          fill
+                          className="object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 py-2">
+                          <p className="truncate font-mono text-[11px] text-white">
+                            {secondaryImages[0].label}
+                          </p>
+                          <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => selectAsMain(img.id)}
-                              className="font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-primary)]"
+                              onClick={() => selectAsMain(secondaryImages[0].id)}
+                              className="rounded-full bg-black/75 px-2.5 py-0.5 font-mono text-[10px] text-white hover:bg-black"
                             >
                               Make Main
                             </button>
                             <button
                               type="button"
-                              onClick={() => removeFromSecondary(img.id)}
-                              className="font-mono text-[10px] text-[var(--md-sys-color-outline)] transition-colors hover:text-[var(--md-sys-color-error)]"
+                              onClick={() => removeFromSecondary(secondaryImages[0].id)}
+                              className="font-mono text-xs text-white/80 hover:text-[var(--md-sys-color-error)]"
                             >
                               ×
                             </button>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      </div>
+                    ) : (
+                      <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto pr-0.5">
+                        {secondaryImages.map((img) => (
+                          <div
+                            key={img.id}
+                            draggable
+                            onDragStart={(event) => {
+                              setDraggedImageId(img.id);
+                              event.dataTransfer.setData('text/plain', img.id);
+                            }}
+                            onDragOver={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setDragOverImageId(img.id);
+                            }}
+                            onDragLeave={() => {
+                              setDragOverImageId((prev) => (prev === img.id ? null : prev));
+                            }}
+                            onDrop={(event) => handleSecondaryCardDrop(event, img.id)}
+                            onDragEnd={() => {
+                              setDraggedImageId(null);
+                              setDragOverImageId(null);
+                            }}
+                            className={`flex cursor-grab flex-col overflow-hidden rounded-xl border bg-[var(--md-sys-color-surface-container)] transition-colors active:cursor-grabbing ${dragOverImageId === img.id
+                              ? 'border-[var(--md-sys-color-primary)]'
+                              : 'border-[var(--md-sys-color-outline-variant)]/60 hover:border-[var(--md-sys-color-outline)]'
+                              }`}
+                          >
+                            <div className="relative aspect-square w-full">
+                              <Image
+                                unoptimized
+                                src={img.src}
+                                alt={img.label}
+                                fill
+                                className="object-cover"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between gap-1 border-t border-[var(--md-sys-color-outline-variant)]/50 px-2 py-1">
+                              <button
+                                type="button"
+                                onClick={() => selectAsMain(img.id)}
+                                className="font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-primary)]"
+                              >
+                                Make Main
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeFromSecondary(img.id)}
+                                className="font-mono text-[10px] text-[var(--md-sys-color-outline)] transition-colors hover:text-[var(--md-sys-color-error)]"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
               </section>
 
               {/* 6. Publish to Mods Haven */}
@@ -1156,18 +1263,23 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
-                        Publish to Mods Haven
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-primary-container)]">
+                          Step 4
+                        </span>
+                        <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
+                          Publish to Mods Haven
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                         Uploads selected images and submits metadata directly to{' '}
                         <code className="font-mono text-[var(--md-sys-color-on-surface)]">modshaven.com</code>.
                       </p>
                     </div>
                     <span
                       className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium ${detail.site.configured
-                          ? 'bg-[var(--md-sys-color-success-container)] text-[var(--md-sys-color-on-success-container)]'
-                          : 'bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)]'
+                        ? 'bg-[var(--md-sys-color-success-container)] text-[var(--md-sys-color-on-success-container)]'
+                        : 'bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)]'
                         }`}
                     >
                       {detail.site.configured ? 'Site Auth Ready' : 'Missing Site Auth'}
@@ -1194,7 +1306,11 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                       <button
                         type="button"
                         onClick={() => void handlePublishToSite()}
-                        disabled={sitePublishing || !detail.site.configured}
+                        disabled={
+                          sitePublishing ||
+                          !detail.site.configured ||
+                          !allPublishRequirementsMet
+                        }
                         className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Globe className="h-4 w-4" />
@@ -1202,6 +1318,34 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                           {sitePublishing ? 'Uploading to Site…' : 'Upload to Site'}
                         </span>
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Pre-flight readiness checklist */}
+                  <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                        Publish checklist
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                        {allPublishRequirementsMet
+                          ? 'Ready to upload'
+                          : `${missingPublishLabels.length} remaining`}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {readinessChecks.map((item) => (
+                        <span
+                          key={item.label}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] ${item.ready
+                              ? 'bg-[var(--md-sys-color-success-container)] text-[var(--md-sys-color-on-success-container)]'
+                              : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)]'
+                            }`}
+                        >
+                          <span aria-hidden="true">{item.ready ? '✓' : '○'}</span>
+                          <span>{item.label}</span>
+                        </span>
+                      ))}
                     </div>
                   </div>
 
@@ -1249,11 +1393,17 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                   </AnimatePresence>
 
                   {siteError && (
-                    <p className="font-mono text-xs text-[var(--md-sys-color-error)]">{siteError}</p>
+                    <p role="alert" className="font-mono text-xs text-[var(--md-sys-color-error)]">
+                      {siteError}
+                    </p>
                   )}
 
                   {siteResult && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-success)]/40 bg-[var(--md-sys-color-success-container)]/40 px-4 py-3">
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-success)]/40 bg-[var(--md-sys-color-success-container)]/40 px-4 py-3"
+                    >
                       <span className="font-mono text-xs text-[var(--md-sys-color-on-success-container)]">
                         {siteResult.message}
                       </span>
@@ -1278,22 +1428,44 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
             <div className="flex flex-col gap-6">
               {/* 2, 3, 4: Editable Metadata Fields */}
               <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-secondary-container)]">
+                      Step 2
+                    </span>
+                    <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
+                      Mod Details
+                    </h2>
+                  </div>
+                  <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                    Size: {formatBytes(detail.sizeBytes)}
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {/* 2. Name */}
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Name</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                        Name <span className="text-[var(--md-sys-color-error)]">*</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--md-sys-color-outline)]">
+                        {name.trim().length}/120
+                      </span>
+                    </div>
                     <input
                       type="text"
                       value={name}
                       onChange={(event) => setName(event.target.value)}
-                      placeholder="Mod name"
+                      placeholder="Mod name (min 3 chars)"
                       className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 text-sm text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-outline)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
                     />
                   </label>
 
                   {/* 2. Author */}
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Author</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                      Author <span className="text-[var(--md-sys-color-error)]">*</span>
+                    </span>
                     <input
                       type="text"
                       value={author}
@@ -1305,7 +1477,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
                   {/* 3. Category Dropdown */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Category</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                      Category <span className="text-[var(--md-sys-color-error)]">*</span>
+                    </span>
                     {categoryCustomMode ? (
                       <div className="flex gap-2">
                         <input
@@ -1350,7 +1524,9 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
                   {/* 3. Brand Dropdown */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">Brand</span>
+                    <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                      Brand <span className="text-[var(--md-sys-color-error)]">*</span>
+                    </span>
                     {brandCustomMode ? (
                       <div className="flex gap-2">
                         <input
@@ -1400,7 +1576,15 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
                         htmlFor="mod-description"
                         className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]"
                       >
-                        Description
+                        Description <span className="text-[var(--md-sys-color-error)]">*</span>{' '}
+                        <span
+                          className={`ml-1 font-mono text-[10px] ${description.trim().length >= 20
+                              ? 'text-[var(--md-sys-color-success)]'
+                              : 'text-[var(--md-sys-color-outline)]'
+                            }`}
+                        >
+                          ({description.trim().length}/20 min)
+                        </span>
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
                         {detail.gemini.models.length > 1 && (
@@ -1453,12 +1637,20 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
 
               {/* 5. Download Link (R2) & VirusTotal Link */}
               <section className="rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)] p-6">
+                <div className="mb-4 flex items-center gap-2">
+                  <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-secondary-container)]">
+                    Step 3
+                  </span>
+                  <h2 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
+                    Archive Upload &amp; Scan
+                  </h2>
+                </div>
                 <div className="flex flex-col gap-5">
                   {/* Download Link */}
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
                       <label htmlFor="download-link" className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                        Download Link (Cloudflare R2)
+                        Download Link (Cloudflare R2) <span className="text-[var(--md-sys-color-error)]">*</span>
                       </label>
                       {r2Uploaded && (
                         <span className="font-mono text-[11px] text-[var(--md-sys-color-primary)]">
