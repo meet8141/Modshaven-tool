@@ -877,7 +877,7 @@ export function ModsDashboard() {
                               href={`/mods/${mod.id}`}
                               className="inline-flex min-h-[44px] sm:min-h-0 items-center rounded-full bg-[var(--md-sys-color-secondary-container)] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 gap-1 focus-visible:ring-[var(--md-sys-color-primary)]"
                             ><CornerDownRight className="h-3.5 w-3.5" />
-                              <span>Info</span>
+                              <span>Details</span>
                             </Link>
                             <button
                               type="button"
