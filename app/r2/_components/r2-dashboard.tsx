@@ -1,6 +1,6 @@
 'use client';
 
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ExternalLink,
   HardDrive,
@@ -16,8 +16,14 @@ import {
   useState,
   type DragEvent,
 } from 'react';
+import {
+  AnimatedModal,
+  AnimatedPresenceBar,
+  M3_EMPHASIZED_EASE,
+  M3_PILL_SPRING,
+} from '@/components/ui/motion';
 import { UploadProgressCard } from '@/components/ui/progress-card';
-import { formatBytes, formatDate } from '@/lib/format';
+import { formatBytes } from '@/lib/format';
 import type { R2ObjectSummary } from '@/lib/r2';
 
 interface R2ObjectWithDb extends R2ObjectSummary {
@@ -478,9 +484,7 @@ export function R2Dashboard() {
                 </span>
               )}
             </div>
-            <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              Manage files in Cloudflare R2 and compare keys against MongoDB download links.
-            </p>
+
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -561,12 +565,7 @@ export function R2Dashboard() {
 
         {/* Search & filter bar */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            Public Base URL:{' '}
-            <code className="font-mono text-[var(--md-sys-color-on-surface)]">
-              {data?.publicUrl ?? 'Loading…'}
-            </code>
-          </div>
+
 
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -578,23 +577,33 @@ export function R2Dashboard() {
                 [
                   { id: 'all', label: 'All' },
                   { id: 'in_db', label: 'In DB' },
-                  { id: 'orphan', label: 'Not in DB (in R2)' },
+                  { id: 'orphan', label: 'in R2' },
                 ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={dbFilter === tab.id}
-                  onClick={() => handleChangeDbFilter(tab.id)}
-                  className={`rounded-full px-3 py-1 font-mono text-xs transition-colors ${dbFilter === tab.id
-                    ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
-                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
-                    }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              ).map((tab) => {
+                const selected = dbFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => handleChangeDbFilter(tab.id)}
+                    className={`relative rounded-full px-3 py-1 font-mono text-xs transition-colors ${selected
+                      ? 'font-medium text-[var(--md-sys-color-on-secondary-container)]'
+                      : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                      }`}
+                  >
+                    {selected && (
+                      <motion.span
+                        layoutId="r2-filter-pill"
+                        transition={M3_PILL_SPRING}
+                        className="absolute inset-0 rounded-full bg-[var(--md-sys-color-secondary-container)]"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <input
@@ -635,7 +644,7 @@ export function R2Dashboard() {
 
         {/* Objects list */}
         <section className="overflow-hidden rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)]">
-          {!loading && filteredObjects.length > 0 && (
+          <AnimatedPresenceBar show={!loading && filteredObjects.length > 0}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] px-5 py-3">
               <div className="flex items-center gap-3">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)] select-none">
@@ -689,23 +698,45 @@ export function R2Dashboard() {
                 </button>
               )}
             </div>
-          )}
+          </AnimatedPresenceBar>
 
-          {loading && !data ? (
-            <div className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div key={index} className="flex items-center justify-between px-5 py-4">
-                  <div className="h-4 w-64 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
-                  <div className="h-4 w-24 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
-                </div>
-              ))}
-            </div>
-          ) : filteredObjects.length === 0 ? (
-            <div className="px-6 py-12 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              No R2 objects found.
-            </div>
-          ) : (
-            <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
+          <AnimatePresence mode="wait" initial={false}>
+            {loading && !data ? (
+              <motion.div
+                key="r2-loading"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="divide-y divide-[var(--md-sys-color-outline-variant)]/50"
+              >
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <div key={index} className="flex items-center justify-between px-5 py-4">
+                    <div className="h-4 w-64 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                    <div className="h-4 w-24 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                  </div>
+                ))}
+              </motion.div>
+            ) : filteredObjects.length === 0 ? (
+              <motion.div
+                key={`r2-empty-${dbFilter}`}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: M3_EMPHASIZED_EASE }}
+                className="px-6 py-12 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]"
+              >
+                No R2 objects found.
+              </motion.div>
+            ) : (
+              <motion.ul
+                key={`r2-list-${dbFilter}-${safePage}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
+                className="divide-y divide-[var(--md-sys-color-outline-variant)]/50"
+              >
               {paginatedObjects.map((obj) => {
                 const isSelected = selectedKeys.has(obj.key);
                 return (
@@ -730,7 +761,7 @@ export function R2Dashboard() {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate font-mono text-sm font-medium text-[var(--md-sys-color-on-surface)]">
+                          <span className="truncate font-mono text-[14px] font-medium text-[var(--md-sys-color-on-surface)]">
                             {obj.key}
                           </span>
                           {obj.inDatabase ? (
@@ -793,16 +824,17 @@ export function R2Dashboard() {
                           <span>Delete</span>
                         </button>
                       </div>
-                      <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                      <span className="font-mono text-[14px] text-[var(--md-sys-color-outline)]">
                         {formatBytes(obj.sizeBytes)}
-                        {obj.lastModified ? ` • ${formatDate(obj.lastModified)}` : ''}
+
                       </span>
                     </div>
                   </li>
                 );
               })}
-            </ul>
-          )}
+              </motion.ul>
+            )}
+          </AnimatePresence>
 
           {/* Pagination */}
           {!loading && filteredObjects.length > 0 && (
@@ -854,231 +886,207 @@ export function R2Dashboard() {
       </div>
 
       {/* Upload Modal */}
-      {uploadOpen && (
+      <AnimatedModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        disableClose={uploading}
+        ariaLabel="Upload file to R2"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          Upload file to R2
+        </h2>
+        <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          Upload any archive or asset directly to{' '}
+          <code className="font-mono text-[var(--md-sys-color-on-surface)]">{data?.bucketName}</code>.
+        </p>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={(event) =>
+            handleSelectUploadFile(event.target.files?.[0] ?? null)
+          }
+        />
+
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Upload file to R2"
-          onClick={() => !uploading && setUploadOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDropActive(true);
+          }}
+          onDragLeave={() => setDropActive(false)}
+          onDrop={handleUploadDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-8 text-center transition-colors ${dropActive
+            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
+            : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] hover:border-[var(--md-sys-color-outline)]'
+            }`}
         >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
-          >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              Upload file to R2
-            </h2>
-            <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              Upload any archive or asset directly to{' '}
-              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{data?.bucketName}</code>.
-            </p>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={(event) =>
-                handleSelectUploadFile(event.target.files?.[0] ?? null)
-              }
-            />
-
-            <div
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDropActive(true);
-              }}
-              onDragLeave={() => setDropActive(false)}
-              onDrop={handleUploadDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-8 text-center transition-colors ${dropActive
-                ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
-                : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] hover:border-[var(--md-sys-color-outline)]'
-                }`}
-            >
-              <UploadCloud className="h-6 w-6 text-[var(--md-sys-color-primary)]" />
-              <p className="mt-2 text-xs text-[var(--md-sys-color-on-surface)]">
-                {uploadFile
-                  ? `${uploadFile.name} (${formatBytes(uploadFile.size)})`
-                  : 'Drop a file here or click to browse'}
-              </p>
-            </div>
-
-            <label className="mt-4 flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                Object Key
-              </span>
-              <input
-                type="text"
-                value={uploadKey}
-                onChange={(event) => setUploadKey(event.target.value)}
-                placeholder="example_mod.zip"
-                className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
-              />
-            </label>
-
-            <AnimatePresence>
-              {uploadStatus !== null && uploadFile && (
-                <UploadProgressCard
-                  key="r2-modal-upload-progress"
-                  fileName={uploadKey.trim() || uploadFile.name}
-                  fileSize={uploadFile.size}
-                  progress={uploadProgress}
-                  status={uploadStatus}
-                  onCancel={handleCancelUpload}
-                  className="mt-4 max-w-none"
-                />
-              )}
-            </AnimatePresence>
-
-            {uploadError && (
-              <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
-                {uploadError}
-              </p>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => setUploadOpen(false)}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={uploading || !uploadFile}
-                onClick={() => void handleConfirmUpload()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] disabled:opacity-40"
-              >
-                {uploading ? 'Uploading…' : 'Upload'}
-              </button>
-            </div>
-          </div>
+          <UploadCloud className="h-6 w-6 text-[var(--md-sys-color-primary)]" />
+          <p className="mt-2 text-xs text-[var(--md-sys-color-on-surface)]">
+            {uploadFile
+              ? `${uploadFile.name} (${formatBytes(uploadFile.size)})`
+              : 'Drop a file here or click to browse'}
+          </p>
         </div>
-      )}
+
+        <label className="mt-4 flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+            Object Key
+          </span>
+          <input
+            type="text"
+            value={uploadKey}
+            onChange={(event) => setUploadKey(event.target.value)}
+            placeholder="example_mod.zip"
+            className="h-10 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
+          />
+        </label>
+
+        <AnimatePresence>
+          {uploadStatus !== null && uploadFile && (
+            <UploadProgressCard
+              key="r2-modal-upload-progress"
+              fileName={uploadKey.trim() || uploadFile.name}
+              fileSize={uploadFile.size}
+              progress={uploadProgress}
+              status={uploadStatus}
+              onCancel={handleCancelUpload}
+              className="mt-4 max-w-none"
+            />
+          )}
+        </AnimatePresence>
+
+        {uploadError && (
+          <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
+            {uploadError}
+          </p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => setUploadOpen(false)}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={uploading || !uploadFile}
+            onClick={() => void handleConfirmUpload()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] disabled:opacity-40"
+          >
+            {uploading ? 'Uploading…' : 'Upload'}
+          </button>
+        </div>
+      </AnimatedModal>
 
       {/* Rename Modal */}
-      {renameTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Rename R2 object"
-          onClick={() => !renaming && setRenameTarget(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+      <AnimatedModal
+        open={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        disableClose={renaming}
+        ariaLabel="Rename R2 object"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          Rename R2 object
+        </h2>
+        <p className="mt-1 truncate font-mono text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          From: {renameTarget}
+        </p>
+
+        <input
+          type="text"
+          value={renameValue}
+          onChange={(event) => setRenameValue(event.target.value)}
+          className="mt-4 h-10 w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
+        />
+
+        {renameError && (
+          <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{renameError}</p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={renaming}
+            onClick={() => setRenameTarget(null)}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
           >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              Rename R2 object
-            </h2>
-            <p className="mt-1 truncate font-mono text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              From: {renameTarget}
-            </p>
-
-            <input
-              type="text"
-              value={renameValue}
-              onChange={(event) => setRenameValue(event.target.value)}
-              className="mt-4 h-10 w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 font-mono text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none"
-            />
-
-            {renameError && (
-              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{renameError}</p>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={renaming}
-                onClick={() => setRenameTarget(null)}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={renaming}
-                onClick={() => void handleConfirmRename()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] disabled:opacity-40"
-              >
-                {renaming ? 'Renaming…' : 'Rename'}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={renaming}
+            onClick={() => void handleConfirmRename()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] disabled:opacity-40"
+          >
+            {renaming ? 'Renaming…' : 'Rename'}
+          </button>
         </div>
-      )}
+      </AnimatedModal>
 
       {/* Delete Modal */}
-      {deleteTargets.length > 0 && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Delete R2 objects"
-          onClick={() => !deleting && setDeleteTargets([])}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+      <AnimatedModal
+        open={deleteTargets.length > 0}
+        onClose={() => setDeleteTargets([])}
+        disableClose={deleting}
+        ariaLabel="Delete R2 objects"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          {deleteTargets.length === 1
+            ? 'Delete object from R2?'
+            : `Delete ${deleteTargets.length} objects from R2?`}
+        </h2>
+        <p className="mt-2 text-sm text-[var(--md-sys-color-on-surface-variant)]">
+          {deleteTargets.length === 1 ? (
+            <>
+              This permanently removes{' '}
+              <code className="font-mono text-[var(--md-sys-color-on-surface)]">
+                {deleteTargets[0]}
+              </code>{' '}
+              from Cloudflare R2.
+            </>
+          ) : (
+            <>
+              This permanently removes {deleteTargets.length} selected files from
+              Cloudflare R2.
+            </>
+          )}
+        </p>
+        {deleteTargets.length > 1 && (
+          <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
+            {deleteTargets.map((key) => (
+              <li key={key} className="truncate">
+                {key}
+              </li>
+            ))}
+          </ul>
+        )}
+        {deleteError && (
+          <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
+        )}
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => setDeleteTargets([])}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
           >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              {deleteTargets.length === 1
-                ? 'Delete object from R2?'
-                : `Delete ${deleteTargets.length} objects from R2?`}
-            </h2>
-            <p className="mt-2 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              {deleteTargets.length === 1 ? (
-                <>
-                  This permanently removes{' '}
-                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
-                    {deleteTargets[0]}
-                  </code>{' '}
-                  from Cloudflare R2.
-                </>
-              ) : (
-                <>
-                  This permanently removes {deleteTargets.length} selected files from
-                  Cloudflare R2.
-                </>
-              )}
-            </p>
-            {deleteTargets.length > 1 && (
-              <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
-                {deleteTargets.map((key) => (
-                  <li key={key} className="truncate">
-                    {key}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {deleteError && (
-              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
-            )}
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setDeleteTargets([])}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] hover:bg-white/[0.08]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] hover:brightness-110 disabled:opacity-60"
-              >
-                {deleting ? 'Deleting…' : 'Delete from R2'}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleConfirmDelete()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] hover:brightness-110 disabled:opacity-60"
+          >
+            {deleting ? 'Deleting…' : 'Delete from R2'}
+          </button>
         </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

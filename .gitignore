@@ -34,9 +34,10 @@ yarn-error.log*
 .env*
 !.env.example
 
-# runtime installer pid/logs
+# runtime installer pid/logs and user dashboard settings
 .modshaven.pid
 .modshaven*.log
+.modshaven-config.json
 
 # vercel
 .vercel

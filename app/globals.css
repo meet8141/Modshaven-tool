@@ -102,3 +102,9 @@ body {
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
 }
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  body:has([data-sidebar-hidden="true"]) main {
+    padding-left: 3.75rem;
+  }
+}

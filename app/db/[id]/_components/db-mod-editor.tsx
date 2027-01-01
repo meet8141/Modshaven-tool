@@ -14,6 +14,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatedModal } from '@/components/ui/motion';
 import type { DbModRecord } from '@/lib/db/mods';
 import type { ModFieldOptions } from '@/lib/db/options';
 import { formatDate } from '@/lib/format';
@@ -1002,61 +1003,51 @@ export function DbModEditor({ params }: { params: Promise<{ id: string }> }) {
       </div>
 
       {/* Confirm DB Delete Modal */}
-      {deleteOpen && mod && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm MongoDB mod deletion"
-          onClick={() => {
-            if (!deleting) {
+      <AnimatedModal
+        open={Boolean(deleteOpen && mod)}
+        onClose={() => {
+          setDeleteOpen(false);
+          setDeleteError(null);
+        }}
+        disableClose={deleting}
+        ariaLabel="Confirm MongoDB mod deletion"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          Delete mod from MongoDB?
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          This permanently removes{' '}
+          <code className="font-mono text-[var(--md-sys-color-on-surface)]">{mod?.name}</code> (
+          <code className="font-mono text-[var(--md-sys-color-on-surface)]">/{mod?.slug}</code>) from the
+          MongoDB <code className="font-mono text-[var(--md-sys-color-on-surface)]">mods</code> collection.
+        </p>
+
+        {deleteError && (
+          <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => {
               setDeleteOpen(false);
               setDeleteError(null);
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+            }}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
           >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              Delete mod from MongoDB?
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-              This permanently removes{' '}
-              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{mod.name}</code> (
-              <code className="font-mono text-[var(--md-sys-color-on-surface)]">/{mod.slug}</code>) from the
-              MongoDB <code className="font-mono text-[var(--md-sys-color-on-surface)]">mods</code> collection.
-            </p>
-
-            {deleteError && (
-              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setDeleteOpen(false);
-                  setDeleteError(null);
-                }}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
-              >
-                {deleting ? 'Deleting…' : 'Delete from DB'}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleConfirmDelete()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
+          >
+            {deleting ? 'Deleting…' : 'Delete from DB'}
+          </button>
         </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

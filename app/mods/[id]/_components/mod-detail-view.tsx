@@ -24,6 +24,7 @@ import {
   type DragEvent,
 } from 'react';
 import type { ModDetailResponse } from '@/app/api/mods/[id]/route';
+import { AnimatedModal } from '@/components/ui/motion';
 import { UploadProgressCard } from '@/components/ui/progress-card';
 import { formatBytes, formatDate } from '@/lib/format';
 import { DEFAULT_MOD_CATEGORIES } from '@/lib/mods/types';
@@ -1802,214 +1803,201 @@ export function ModDetailView({ params }: { params: Promise<{ id: string }> }) {
       </div>
 
       {/* Select Images Modal */}
-      {imageModalOpen && (
+      <AnimatedModal
+        open={imageModalOpen}
+        onClose={() => setImageModalOpen(false)}
+        ariaLabel="Select Mod Images"
+        maxWidthClass="max-w-4xl"
+        surfaceClassName={`flex max-h-[85vh] flex-col overflow-hidden border bg-[var(--md-sys-color-surface-container-high)] transition-colors ${modalDropActive ? 'border-[var(--md-sys-color-primary)]' : 'border-[var(--md-sys-color-outline-variant)]'
+          }`}
+      >
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Select Mod Images"
-          onClick={() => setImageModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onDragOver={(event) => {
+            event.preventDefault();
+            setModalDropActive(true);
+          }}
+          onDragLeave={() => setModalDropActive(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setModalDropActive(false);
+            addLocalFiles(event.dataTransfer.files, 'modal');
+          }}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setModalDropActive(true);
-            }}
-            onDragLeave={() => setModalDropActive(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setModalDropActive(false);
-              addLocalFiles(event.dataTransfer.files, 'modal');
-            }}
-            className={`flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[28px] border bg-[var(--md-sys-color-surface-container-high)] shadow-2xl transition-colors ${modalDropActive ? 'border-[var(--md-sys-color-primary)]' : 'border-[var(--md-sys-color-outline-variant)]'
-              }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 px-6 py-4">
-              <div>
-                <h3 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
-                  All Images ({allImages.length})
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  Pick one Main image and any number of Secondary images, or drop custom
-                  images here.
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 px-6 py-4">
+            <div>
+              <h3 className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
+                All Images ({allImages.length})
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                Pick one Main image and any number of Secondary images, or drop custom
+                images here.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
+              >
+                + Add Custom Image
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageModalOpen(false)}
+                className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-6">
+            {allImages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-16 text-center">
+                <p className="text-sm text-[var(--md-sys-color-on-surface)]">No images in this archive yet</p>
+                <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                  Drop .png, .jpg, or .webp files here or click + Add Custom Image.
                 </p>
               </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {allImages.map((img) => {
+                  const isMain = mainImageId === img.id;
+                  const secIndex = secondaryImageIds.indexOf(img.id);
+                  const isSecondary = secIndex >= 0;
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-9 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-4 text-xs font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-                >
-                  + Add Custom Image
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImageModalOpen(false)}
-                  className="h-9 rounded-full bg-[var(--md-sys-color-primary)] px-5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-all hover:brightness-105"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6">
-              {allImages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-16 text-center">
-                  <p className="text-sm text-[var(--md-sys-color-on-surface)]">No images in this archive yet</p>
-                  <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                    Drop .png, .jpg, or .webp files here or click + Add Custom Image.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {allImages.map((img) => {
-                    const isMain = mainImageId === img.id;
-                    const secIndex = secondaryImageIds.indexOf(img.id);
-                    const isSecondary = secIndex >= 0;
-
-                    return (
-                      <div
-                        key={img.id}
-                        className={`flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface-container)] transition-colors ${isMain
-                          ? 'border-[var(--md-sys-color-primary)]'
-                          : isSecondary
-                            ? 'border-[var(--md-sys-color-tertiary)]'
-                            : 'border-[var(--md-sys-color-outline-variant)]/60'
-                          }`}
-                      >
-                        <div className="relative aspect-square w-full bg-[var(--md-sys-color-surface-container-lowest)]">
-                          <Image
-                            unoptimized
-                            src={img.src}
-                            alt={img.label}
-                            fill
-                            className="object-cover"
-                          />
-                          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
-                            <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] uppercase text-white">
-                              {img.source === 'zip' ? 'ZIP' : 'Custom'}
+                  return (
+                    <div
+                      key={img.id}
+                      className={`flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface-container)] transition-colors ${isMain
+                        ? 'border-[var(--md-sys-color-primary)]'
+                        : isSecondary
+                          ? 'border-[var(--md-sys-color-tertiary)]'
+                          : 'border-[var(--md-sys-color-outline-variant)]/60'
+                        }`}
+                    >
+                      <div className="relative aspect-square w-full bg-[var(--md-sys-color-surface-container-lowest)]">
+                        <Image
+                          unoptimized
+                          src={img.src}
+                          alt={img.label}
+                          fill
+                          className="object-cover"
+                        />
+                        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+                          <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] uppercase text-white">
+                            {img.source === 'zip' ? 'ZIP' : 'Custom'}
+                          </span>
+                          {isMain && (
+                            <span className="rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-primary)]">
+                              Main
                             </span>
-                            {isMain && (
-                              <span className="rounded-full bg-[var(--md-sys-color-primary)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-primary)]">
-                                Main
-                              </span>
-                            )}
-                            {isSecondary && (
-                              <span className="rounded-full bg-[var(--md-sys-color-tertiary-container)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-tertiary-container)]">
-                                Secondary #{secIndex + 1}
-                              </span>
-                            )}
-                          </div>
-                          {img.source === 'local' && (
-                            <button
-                              type="button"
-                              onClick={() => deleteCustomImage(img.id)}
-                              title="Remove custom image"
-                              className="absolute right-2.5 top-2.5 rounded-full bg-black/75 px-2 py-0.5 font-mono text-xs text-white hover:text-[var(--md-sys-color-error)]"
-                            >
-                              ×
-                            </button>
+                          )}
+                          {isSecondary && (
+                            <span className="rounded-full bg-[var(--md-sys-color-tertiary-container)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--md-sys-color-on-tertiary-container)]">
+                              Secondary #{secIndex + 1}
+                            </span>
                           )}
                         </div>
-
-                        <div className="flex flex-col gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 p-3">
-                          <p
-                            className="truncate font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
-                            title={img.label}
+                        {img.source === 'local' && (
+                          <button
+                            type="button"
+                            onClick={() => deleteCustomImage(img.id)}
+                            title="Remove custom image"
+                            className="absolute right-2.5 top-2.5 rounded-full bg-black/75 px-2 py-0.5 font-mono text-xs text-white hover:text-[var(--md-sys-color-error)]"
                           >
-                            {img.label}
-                          </p>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => selectAsMain(img.id)}
-                              className={`h-8 rounded-full text-xs font-medium transition-all ${isMain
-                                ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                                : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
-                                }`}
-                            >
-                              {isMain ? 'Main ✓' : 'Set Main'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleSecondary(img.id)}
-                              className={`h-8 rounded-full text-xs font-medium transition-all ${isSecondary
-                                ? 'bg-[var(--md-sys-color-tertiary-container)] text-[var(--md-sys-color-on-tertiary-container)]'
-                                : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
-                                }`}
-                            >
-                              {isSecondary ? 'Secondary ✓' : 'Secondary'}
-                            </button>
-                          </div>
+                            ×
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 p-3">
+                        <p
+                          className="truncate font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
+                          title={img.label}
+                        >
+                          {img.label}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => selectAsMain(img.id)}
+                            className={`h-8 rounded-full text-xs font-medium transition-all ${isMain
+                              ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                              : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
+                              }`}
+                          >
+                            {isMain ? 'Main ✓' : 'Set Main'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleSecondary(img.id)}
+                            className={`h-8 rounded-full text-xs font-medium transition-all ${isSecondary
+                              ? 'bg-[var(--md-sys-color-tertiary-container)] text-[var(--md-sys-color-on-tertiary-container)]'
+                              : 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
+                              }`}
+                          >
+                            {isSecondary ? 'Secondary ✓' : 'Secondary'}
+                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </AnimatedModal>
 
       {/* Confirm Local Delete Modal */}
-      {deleteOpen && detail && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm local file deletion"
-          onClick={() => {
-            if (!deleting) {
+      <AnimatedModal
+        open={Boolean(deleteOpen && detail)}
+        onClose={() => {
+          setDeleteOpen(false);
+          setDeleteError(null);
+        }}
+        disableClose={deleting}
+        ariaLabel="Confirm local file deletion"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          Delete local mod file?
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          This permanently removes{' '}
+          <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail?.fileName}</code> from{' '}
+          <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail?.modsDir}</code>. MongoDB
+          records will not be modified.
+        </p>
+
+        {deleteError && (
+          <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => {
               setDeleteOpen(false);
               setDeleteError(null);
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+            }}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
           >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              Delete local mod file?
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-              This permanently removes{' '}
-              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail.fileName}</code> from{' '}
-              <code className="font-mono text-[var(--md-sys-color-on-surface)]">{detail.modsDir}</code>. MongoDB
-              records will not be modified.
-            </p>
-
-            {deleteError && (
-              <p className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">{deleteError}</p>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setDeleteOpen(false);
-                  setDeleteError(null);
-                }}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
-              >
-                {deleting ? 'Deleting…' : 'Delete Local File'}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleConfirmDelete()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
+          >
+            {deleting ? 'Deleting…' : 'Delete Local File'}
+          </button>
         </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

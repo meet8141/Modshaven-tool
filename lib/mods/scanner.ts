@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { getModsDirConfigSnapshot } from './config';
 import {
   extractAllInfoJsonFromArchive,
   extractModInfoFromArchive,
@@ -20,14 +21,14 @@ import { listZipEntries, readZipEntryBuffer, type ZipArchive } from './zip';
 const DEFAULT_SCAN_CONCURRENCY = 4;
 
 /**
- * Resolves the configured mods directory from an explicit override, MODS_DIR env var, or ./mods.
+ * Resolves the configured mods directory from an explicit override, saved dashboard config, MODS_DIR env var, or ./mods.
  */
 export function resolveModsDir(overrideDir?: string): string {
-  const candidate = overrideDir?.trim() || process.env.MODS_DIR?.trim();
-  if (candidate) {
-    return path.resolve(candidate);
+  const explicit = overrideDir?.trim();
+  if (explicit) {
+    return path.resolve(explicit);
   }
-  return path.resolve(process.cwd(), 'mods');
+  return getModsDirConfigSnapshot().modsDir;
 }
 
 /**

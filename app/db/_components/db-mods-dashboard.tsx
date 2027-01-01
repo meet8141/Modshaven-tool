@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Database,
   ExternalLink,
@@ -19,6 +20,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import {
+  AnimatedModal,
+  AnimatedPresenceBar,
+  M3_EMPHASIZED_EASE,
+  M3_PILL_SPRING,
+} from '@/components/ui/motion';
 import type { DbModRecord } from '@/lib/db/mods';
 import type { ModFieldOptions } from '@/lib/db/options';
 import { formatDate } from '@/lib/format';
@@ -385,9 +392,7 @@ export function DbModsDashboard() {
                 </span>
               )}
             </div>
-            <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              Browse and edit mod records stored directly in MongoDB.
-            </p>
+
           </div>
 
           <button
@@ -466,26 +471,40 @@ export function DbModsDashboard() {
               <button
                 type="button"
                 aria-pressed={viewMode === 'list'}
+                aria-label="List view"
                 onClick={() => handleChangeViewMode('list')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'list'
-                  ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'list'
+                  ? 'font-medium text-[var(--md-sys-color-on-secondary-container)]'
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                   }`}
               >
-                <List className="h-4 w-4" />
-
+                {viewMode === 'list' && (
+                  <motion.span
+                    layoutId="db-view-pill"
+                    transition={M3_PILL_SPRING}
+                    className="absolute inset-0 rounded-full bg-[var(--md-sys-color-secondary-container)]"
+                  />
+                )}
+                <List className="relative z-10 h-4 w-4" />
               </button>
               <button
                 type="button"
                 aria-pressed={viewMode === 'card'}
+                aria-label="Card view"
                 onClick={() => handleChangeViewMode('card')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'card'
-                  ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] font-medium'
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs transition-colors ${viewMode === 'card'
+                  ? 'font-medium text-[var(--md-sys-color-on-secondary-container)]'
                   : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                   }`}
               >
-                <LayoutGrid className="h-4 w-4" />
-
+                {viewMode === 'card' && (
+                  <motion.span
+                    layoutId="db-view-pill"
+                    transition={M3_PILL_SPRING}
+                    className="absolute inset-0 rounded-full bg-[var(--md-sys-color-secondary-container)]"
+                  />
+                )}
+                <LayoutGrid className="relative z-10 h-4 w-4" />
               </button>
             </div>
 
@@ -518,7 +537,7 @@ export function DbModsDashboard() {
         {/* Results */}
         <section className="overflow-hidden rounded-3xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container)]">
           {/* Selection toolbar */}
-          {!loading && filteredMods.length > 0 && (
+          <AnimatedPresenceBar show={!loading && filteredMods.length > 0}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)] px-5 py-3">
               <div className="flex items-center gap-3">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)] select-none">
@@ -572,10 +591,18 @@ export function DbModsDashboard() {
                 </button>
               )}
             </div>
-          )}
+          </AnimatedPresenceBar>
 
-          {loading && !data ? (
-            viewMode === 'card' ? (
+          <AnimatePresence mode="wait" initial={false}>
+            {loading && !data ? (
+              <motion.div
+                key={`db-loading-${viewMode}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+              >
+                {viewMode === 'card' ? (
               <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, index) => (
                   <div
@@ -602,18 +629,33 @@ export function DbModsDashboard() {
                   </div>
                 ))}
               </div>
-            )
-          ) : filteredMods.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="text-sm font-medium text-[var(--md-sys-color-on-surface)]">
-                No mods match your filters
-              </p>
-              <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                Try clearing the search query or filters.
-              </p>
-            </div>
-          ) : viewMode === 'card' ? (
-            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            )}
+              </motion.div>
+            ) : filteredMods.length === 0 ? (
+              <motion.div
+                key="db-empty"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: M3_EMPHASIZED_EASE }}
+                className="px-6 py-12 text-center"
+              >
+                <p className="text-sm font-medium text-[var(--md-sys-color-on-surface)]">
+                  No mods match your filters
+                </p>
+                <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                  Try clearing the search query or filters.
+                </p>
+              </motion.div>
+            ) : viewMode === 'card' ? (
+              <motion.div
+                key={`db-card-${safePage}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
+                className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3"
+              >
               {paginatedMods.map((mod) => {
                 const isSelected = selectedIds.has(mod.id);
                 return (
@@ -726,9 +768,16 @@ export function DbModsDashboard() {
                   </article>
                 );
               })}
-            </div>
-          ) : (
-            <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
+              </motion.div>
+            ) : (
+              <motion.ul
+                key={`db-list-${safePage}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
+                className="divide-y divide-[var(--md-sys-color-outline-variant)]/50"
+              >
               {paginatedMods.map((mod) => {
                 const isSelected = selectedIds.has(mod.id);
                 return (
@@ -841,8 +890,9 @@ export function DbModsDashboard() {
                   </li>
                 );
               })}
-            </ul>
-          )}
+              </motion.ul>
+            )}
+          </AnimatePresence>
 
           {/* Pagination */}
           {!loading && filteredMods.length > 0 && (
@@ -917,89 +967,79 @@ export function DbModsDashboard() {
       </div>
 
       {/* Confirm DB Delete Modal (Single or Multi) */}
-      {deleteTargets.length > 0 && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm MongoDB mod deletion"
-          onClick={() => {
-            if (!deleting) {
+      <AnimatedModal
+        open={deleteTargets.length > 0}
+        onClose={() => {
+          setDeleteTargets([]);
+          setDeleteError(null);
+        }}
+        disableClose={deleting}
+        ariaLabel="Confirm MongoDB mod deletion"
+      >
+        <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
+          {deleteTargets.length === 1
+            ? 'Delete mod from MongoDB?'
+            : `Delete ${deleteTargets.length} mods from MongoDB?`}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {deleteTargets.length === 1 ? (
+            <>
+              This permanently removes{' '}
+              <code className="font-mono text-[var(--md-sys-color-on-surface)]">
+                {deleteTargets[0].name}
+              </code>{' '}
+              from MongoDB. Local `.zip` and R2 files will not be deleted.
+            </>
+          ) : (
+            <>
+              This permanently removes {deleteTargets.length} mod documents from
+              MongoDB. Local `.zip` and R2 files will not be deleted.
+            </>
+          )}
+        </p>
+
+        {deleteTargets.length > 1 && (
+          <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
+            {deleteTargets.map((item) => (
+              <li key={item.id} className="truncate">
+                {item.name} ({item.slug})
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {deleteError && (
+          <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
+            {deleteError}
+          </p>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => {
               setDeleteTargets([]);
               setDeleteError(null);
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-6 shadow-2xl"
+            }}
+            className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
           >
-            <h2 className="text-lg font-medium text-[var(--md-sys-color-on-surface)]">
-              {deleteTargets.length === 1
-                ? 'Delete mod from MongoDB?'
-                : `Delete ${deleteTargets.length} mods from MongoDB?`}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-              {deleteTargets.length === 1 ? (
-                <>
-                  This permanently removes{' '}
-                  <code className="font-mono text-[var(--md-sys-color-on-surface)]">
-                    {deleteTargets[0].name}
-                  </code>{' '}
-                  from MongoDB. Local `.zip` and R2 files will not be deleted.
-                </>
-              ) : (
-                <>
-                  This permanently removes {deleteTargets.length} mod documents from
-                  MongoDB. Local `.zip` and R2 files will not be deleted.
-                </>
-              )}
-            </p>
-
-            {deleteTargets.length > 1 && (
-              <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3 font-mono text-[11px] text-[var(--md-sys-color-on-surface)]">
-                {deleteTargets.map((item) => (
-                  <li key={item.id} className="truncate">
-                    {item.name} ({item.slug})
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {deleteError && (
-              <p role="alert" className="mt-3 font-mono text-xs text-[var(--md-sys-color-error)]">
-                {deleteError}
-              </p>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setDeleteTargets([]);
-                  setDeleteError(null);
-                }}
-                className="h-9 rounded-full px-4 text-xs font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-white/[0.08] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
-              >
-                {deleting
-                  ? 'Deleting…'
-                  : deleteTargets.length === 1
-                    ? 'Delete from DB'
-                    : `Delete ${deleteTargets.length} Mods`}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleConfirmDelete()}
+            className="h-9 rounded-full bg-[var(--md-sys-color-error-container)] px-5 text-xs font-medium text-[var(--md-sys-color-on-error-container)] transition-all hover:brightness-110 disabled:opacity-60"
+          >
+            {deleting
+              ? 'Deleting…'
+              : deleteTargets.length === 1
+                ? 'Delete from DB'
+                : `Delete ${deleteTargets.length} Mods`}
+          </button>
         </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

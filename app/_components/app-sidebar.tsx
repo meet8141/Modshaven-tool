@@ -1,41 +1,114 @@
 'use client';
 
-import { Database, FolderArchive, HardDrive, Menu, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  FolderArchive,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { M3_EMPHASIZED_EASE, M3_PILL_SPRING } from '@/components/ui/motion';
 
-const NAV_ITEMS = [
+const SIDEBAR_HIDDEN_STORAGE_KEY = 'modshaven-sidebar-hidden';
+const SIDEBAR_HIDDEN_EVENT = 'modshaven:sidebar-hidden-change';
+
+function subscribeSidebarHidden(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SIDEBAR_HIDDEN_STORAGE_KEY) {
+      callback();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(SIDEBAR_HIDDEN_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(SIDEBAR_HIDDEN_EVENT, callback);
+  };
+}
+
+function getSidebarHiddenSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarHiddenServerSnapshot(): boolean {
+  return false;
+}
+
+function setSidebarHiddenPreference(hidden: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+  window.dispatchEvent(new Event(SIDEBAR_HIDDEN_EVENT));
+}
+
+type NavItem = {
+  href: string;
+  label: string;
+  iconSrc?: string;
+  unoptimized?: boolean;
+  isActive: (pathname: string) => boolean;
+};
+
+const NAV_ITEMS: readonly NavItem[] = [
   {
     href: '/',
     label: 'Local Mods',
-    hint: 'Scan, prepare & publish',
-    icon: FolderArchive,
     isActive: (pathname: string) =>
       pathname === '/' || pathname === '/local' || pathname.startsWith('/mods/'),
   },
   {
     href: '/db',
     label: 'MongoDB',
-    hint: 'Edit live records',
-    icon: Database,
+    iconSrc: '/mongo.png',
     isActive: (pathname: string) =>
       pathname === '/db' || pathname.startsWith('/db/'),
   },
   {
     href: '/r2',
     label: 'R2 Storage',
-    hint: 'Manage bucket files',
-    icon: HardDrive,
+    iconSrc: '/Cloudflare.svg',
+    unoptimized: true,
     isActive: (pathname: string) => pathname === '/r2',
   },
-] as const;
+];
+
+function BrandLogo() {
+  return (
+    <>
+      <Image
+        src="/logo_1.ico"
+        alt=""
+        width={20}
+        height={20}
+        unoptimized
+        className="h-5 w-5 shrink-0 object-contain"
+      />
+      <span className="text-base font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
+        Mods Haven
+      </span>
+    </>
+  );
+}
 
 function SidebarNavList({
   pathname,
+  pillLayoutId,
   onNavigate,
 }: {
   pathname: string | null;
+  pillLayoutId?: string;
   onNavigate?: () => void;
 }) {
   return (
@@ -44,7 +117,6 @@ function SidebarNavList({
         Workspaces
       </p>
       {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
         const active = pathname ? item.isActive(pathname) : false;
         return (
           <Link
@@ -52,27 +124,39 @@ function SidebarNavList({
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`group flex min-h-[48px] items-center gap-3 rounded-full px-4 py-2.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] ${
-              active
-                ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
-                : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/[0.06] hover:text-[var(--md-sys-color-on-surface)]'
-            }`}
+            className={`group relative flex min-h-[48px] items-center gap-3 rounded-full px-4 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] ${active
+              ? 'text-[var(--md-sys-color-on-secondary-container)]'
+              : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/[0.06] hover:text-[var(--md-sys-color-on-surface)]'
+              }`}
           >
-            <Icon className="h-4 w-4 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium leading-tight">
-                {item.label}
-              </p>
-              <p
-                className={`truncate text-[11px] leading-tight ${
-                  active
-                    ? 'text-[var(--md-sys-color-on-secondary-container)]/80'
-                    : 'text-[var(--md-sys-color-outline)]'
-                }`}
-              >
-                {item.hint}
-              </p>
-            </div>
+            {active && (
+              pillLayoutId ? (
+                <motion.span
+                  layoutId={pillLayoutId}
+                  transition={M3_PILL_SPRING}
+                  className="absolute inset-0 rounded-full bg-[var(--md-sys-color-secondary-container)]"
+                />
+              ) : (
+                <span className="absolute inset-0 rounded-full bg-[var(--md-sys-color-secondary-container)]" />
+              )
+            )}
+            <span className="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center">
+              {item.iconSrc ? (
+                <Image
+                  src={item.iconSrc}
+                  alt=""
+                  width={20}
+                  height={20}
+                  unoptimized={item.unoptimized}
+                  className="h-5 w-5 object-contain"
+                />
+              ) : (
+                <FolderArchive className="h-4 w-4" />
+              )}
+            </span>
+            <p className="relative z-10 min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+              {item.label}
+            </p>
           </Link>
         );
       })}
@@ -83,6 +167,11 @@ function SidebarNavList({
 function ActiveSidebarShell() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const sidebarHidden = useSyncExternalStore(
+    subscribeSidebarHidden,
+    getSidebarHiddenSnapshot,
+    getSidebarHiddenServerSnapshot
+  );
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -95,6 +184,27 @@ function ActiveSidebarShell() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
 
+  useEffect(() => {
+    function onToggleShortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setSidebarHiddenPreference(!getSidebarHiddenSnapshot());
+      }
+    }
+    window.addEventListener('keydown', onToggleShortcut);
+    return () => window.removeEventListener('keydown', onToggleShortcut);
+  }, []);
+
   return (
     <>
       {/* Mobile top bar */}
@@ -103,10 +213,7 @@ function ActiveSidebarShell() {
           href="/"
           className="flex items-center gap-2.5 rounded-full py-1 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
         >
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--md-sys-color-primary)]" />
-          <span className="text-base font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
-            Mods Haven
-          </span>
+          <BrandLogo />
         </Link>
 
         <button
@@ -120,73 +227,119 @@ function ActiveSidebarShell() {
         </button>
       </header>
 
-      {/* Desktop persistent Material 3 Navigation Drawer */}
-      <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[var(--md-sys-color-outline-variant)]/70 md:bg-[var(--md-sys-color-surface-container-low)]">
-        <div className="flex h-16 items-center justify-between border-b border-[var(--md-sys-color-outline-variant)]/50 px-5">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 rounded-full py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+      {/* Desktop persistent Material 3 Navigation Drawer or collapsed Show button */}
+      <AnimatePresence initial={false}>
+        {sidebarHidden ? (
+          <motion.button
+            key="sidebar-show-fab"
+            type="button"
+            data-sidebar-hidden="true"
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
+            onClick={() => setSidebarHiddenPreference(false)}
+            aria-label="Show sidebar"
+            title="Show sidebar (Ctrl+B)"
+            className="hidden md:fixed md:left-4 md:top-4 md:z-40 md:inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)]/95 text-[var(--md-sys-color-on-surface)] shadow-md backdrop-blur-md transition-colors hover:bg-[var(--md-sys-color-secondary-container)] hover:text-[var(--md-sys-color-on-secondary-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
           >
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--md-sys-color-primary)]" />
-            <span className="text-base font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
-              Mods Haven
-            </span>
-          </Link>
-          <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
-            Admin
-          </span>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          <SidebarNavList pathname={pathname} />
-        </div>
-
-        <div className="border-t border-[var(--md-sys-color-outline-variant)]/50 px-5 py-3.5">
-          <p className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-            BeamNG &amp; Assetto Corsa
-          </p>
-        </div>
-      </aside>
-
-      {/* Mobile slide-over drawer */}
-      {mobileOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation menu"
-          onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 z-50 flex bg-black/65 backdrop-blur-sm md:hidden"
-        >
-          <aside
-            onClick={(event) => event.stopPropagation()}
-            className="flex h-full w-72 flex-col rounded-r-[28px] border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] shadow-2xl"
+            <PanelLeftOpen className="h-5 w-5" />
+          </motion.button>
+        ) : (
+          <motion.aside
+            key="sidebar-drawer"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 256, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.24, ease: M3_EMPHASIZED_EASE }}
+            className="hidden overflow-hidden md:sticky md:top-0 md:flex md:h-screen md:shrink-0 md:flex-col md:border-r md:border-[var(--md-sys-color-outline-variant)]/70 md:bg-[var(--md-sys-color-surface-container-low)]"
           >
-            <div className="flex h-16 items-center justify-between border-b border-[var(--md-sys-color-outline-variant)]/50 px-5">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--md-sys-color-primary)]" />
-                <span className="text-base font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
-                  Mods Haven
+            <div className="flex h-full w-64 min-w-64 flex-col">
+              <div className="flex h-16 items-center justify-between border-b border-[var(--md-sys-color-outline-variant)]/50 pl-5 pr-2.5">
+                <Link
+                  href="/"
+                  className="flex items-center gap-2.5 rounded-full py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+                >
+                  <BrandLogo />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setSidebarHiddenPreference(true)}
+                  aria-label="Hide sidebar"
+                  title="Hide sidebar (Ctrl+B)"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                <SidebarNavList
+                  pathname={pathname}
+                  pillLayoutId="sidebar-active-pill-desktop"
+                />
+              </div>
+
+              <div className="flex items-center justify-between border-t border-[var(--md-sys-color-outline-variant)]/50 px-5 py-3.5">
+                <p className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                  BeamNG &amp; Assetto Corsa
+                </p>
+                <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
+                  Admin
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Close navigation menu"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/[0.08]"
-              >
-                <X className="h-5 w-5" />
-              </button>
             </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
-            <div className="flex-1 overflow-y-auto">
-              <SidebarNavList
-                pathname={pathname}
-                onNavigate={() => setMobileOpen(false)}
-              />
-            </div>
-          </aside>
-        </div>
-      )}
+      {/* Mobile slide-over drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 z-50 flex bg-black/65 backdrop-blur-sm md:hidden"
+          >
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.24, ease: M3_EMPHASIZED_EASE }}
+              onClick={(event) => event.stopPropagation()}
+              className="flex h-full w-72 flex-col rounded-r-[28px] border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] shadow-2xl"
+            >
+              <div className="flex h-16 items-center justify-between border-b border-[var(--md-sys-color-outline-variant)]/50 px-5">
+                <div className="flex items-center gap-2.5">
+                  <BrandLogo />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] hover:bg-white/[0.08]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                <SidebarNavList
+                  pathname={pathname}
+                  pillLayoutId="sidebar-active-pill-mobile"
+                  onNavigate={() => setMobileOpen(false)}
+                />
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -194,10 +347,8 @@ function ActiveSidebarShell() {
 function SidebarFallback() {
   return (
     <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[var(--md-sys-color-outline-variant)]/70 md:bg-[var(--md-sys-color-surface-container-low)]">
-      <div className="flex h-16 items-center border-b border-[var(--md-sys-color-outline-variant)]/50 px-5">
-        <span className="text-base font-medium text-[var(--md-sys-color-on-surface)]">
-          Mods Haven
-        </span>
+      <div className="flex h-16 items-center gap-2.5 border-b border-[var(--md-sys-color-outline-variant)]/50 px-5">
+        <BrandLogo />
       </div>
       <SidebarNavList pathname={null} />
     </aside>
