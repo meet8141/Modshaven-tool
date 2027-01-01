@@ -719,34 +719,34 @@ export function ModsDashboard() {
                 transition={{ duration: 0.16 }}
               >
                 {viewMode === 'card' ? (
-              <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <div
-                    key={index}
-                    className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)]"
-                  >
-                    <div className="aspect-video w-full animate-pulse bg-[var(--md-sys-color-surface-container-high)]" />
-                    <div className="space-y-2.5 p-4">
-                      <div className="h-4 w-3/4 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
-                      <div className="h-3 w-1/2 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
-                      <div className="h-3 w-full animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
-                    </div>
+                  <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, index) => (
+                      <div
+                        key={index}
+                        className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)]"
+                      >
+                        <div className="aspect-video w-full animate-pulse bg-[var(--md-sys-color-surface-container-high)]" />
+                        <div className="space-y-2.5 p-4">
+                          <div className="h-4 w-3/4 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                          <div className="h-3 w-1/2 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                          <div className="h-3 w-full animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="flex items-center justify-between px-5 py-4">
-                    <div className="flex flex-col gap-2">
-                      <div className="h-4 w-56 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
-                      <div className="h-3 w-80 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
-                    </div>
-                    <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                ) : (
+                  <div className="divide-y divide-[var(--md-sys-color-outline-variant)]/50">
+                    {Array.from({ length: 4 }).map((_, index) => (
+                      <div key={index} className="flex items-center justify-between px-5 py-4">
+                        <div className="flex flex-col gap-2">
+                          <div className="h-4 w-56 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                          <div className="h-3 w-80 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-high)]" />
+                        </div>
+                        <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--md-sys-color-surface-container-highest)]" />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                )}
               </motion.div>
             ) : !data || !data.modsDirExists ? (
               <motion.div
@@ -792,113 +792,113 @@ export function ModsDashboard() {
                 transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
                 className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3"
               >
-              {paginatedMods.map((mod) => {
-                const isSelected = selectedIds.has(mod.id);
-                const firstPreview = mod.info.previewImages[0];
-                return (
-                  <article
-                    key={mod.id}
-                    className={`group flex flex-col overflow-hidden rounded-2xl border transition-all ${isSelected
-                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
-                      : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)]/60'
-                      }`}
-                  >
-                    <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)]">
-                      <Link
-                        href={`/mods/${mod.id}`}
-                        className="block h-full w-full focus:outline-none"
-                      >
-                        {firstPreview ? (
-                          <Image
-                            unoptimized
-                            src={`/api/mods/${encodeURIComponent(mod.id)}/preview?entry=${encodeURIComponent(firstPreview)}`}
-                            alt={mod.info.title || mod.fileName}
-                            fill
-                            className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                {paginatedMods.map((mod) => {
+                  const isSelected = selectedIds.has(mod.id);
+                  const firstPreview = mod.info.previewImages[0];
+                  return (
+                    <article
+                      key={mod.id}
+                      className={`group flex flex-col overflow-hidden rounded-2xl border transition-all ${isSelected
+                        ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]/25'
+                        : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)]/60'
+                        }`}
+                    >
+                      <div className="relative aspect-video w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)]">
+                        <Link
+                          href={`/mods/${mod.id}`}
+                          className="block h-full w-full focus:outline-none"
+                        >
+                          {firstPreview ? (
+                            <Image
+                              unoptimized
+                              src={`/api/mods/${encodeURIComponent(mod.id)}/preview?entry=${encodeURIComponent(firstPreview)}`}
+                              alt={mod.info.title || mod.fileName}
+                              fill
+                              className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
+                              <ImageIcon className="h-6 w-6" />
+                              <span className="font-mono text-[11px]">No preview</span>
+                            </div>
+                          )}
+                        </Link>
+
+                        <label className="absolute left-2.5 top-2.5 flex cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/70 p-1.5 backdrop-blur-md">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => handleToggleSelectOne(mod.id)}
+                            aria-label={`Select ${mod.fileName}`}
+                            className="h-3.5 w-3.5 cursor-pointer rounded border-white/25 bg-black accent-[var(--md-sys-color-primary)]"
                           />
-                        ) : (
-                          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--md-sys-color-outline)]">
-                            <ImageIcon className="h-6 w-6" />
-                            <span className="font-mono text-[11px]">No preview</span>
+                        </label>
+
+                        <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                          {mod.info.previewImages.length > 1 && (
+                            <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[12px] text-white backdrop-blur-md">
+                              {mod.info.previewImages.length} imgs
+                            </span>
+                          )}
+                          {mod.inDatabase ? (
+                            <span className="rounded-full bg-[var(--md-sys-color-success-container)]/95 px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-success-container)] backdrop-blur-md">
+                              In DB
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-[var(--md-sys-color-warning-container)]/95 px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-warning-container)] backdrop-blur-md">
+                              Not in DB
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-1 flex-col gap-2.5 p-4">
+                        <Link
+                          href={`/mods/${mod.id}`}
+                          className="group/link block min-w-0 focus:outline-none"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="truncate text-[16px] font-medium text-[var(--md-sys-color-on-surface)] group-hover/link:underline">
+                              {mod.info.title || mod.fileName}
+                            </h3>
+                            <span className="shrink-0 rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                              {mod.info.category}
+                            </span>
                           </div>
-                        )}
-                      </Link>
 
-                      <label className="absolute left-2.5 top-2.5 flex cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/70 p-1.5 backdrop-blur-md">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => handleToggleSelectOne(mod.id)}
-                          aria-label={`Select ${mod.fileName}`}
-                          className="h-3.5 w-3.5 cursor-pointer rounded border-white/25 bg-black accent-[var(--md-sys-color-primary)]"
-                        />
-                      </label>
-
-                      <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
-                        {mod.info.previewImages.length > 1 && (
-                          <span className="rounded-full bg-black/75 px-2 py-0.5 font-mono text-[12px] text-white backdrop-blur-md">
-                            {mod.info.previewImages.length} imgs
-                          </span>
-                        )}
-                        {mod.inDatabase ? (
-                          <span className="rounded-full bg-[var(--md-sys-color-success-container)]/95 px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-success-container)] backdrop-blur-md">
-                            In DB
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-[var(--md-sys-color-warning-container)]/95 px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-warning-container)] backdrop-blur-md">
-                            Not in DB
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-1 flex-col gap-2.5 p-4">
-                      <Link
-                        href={`/mods/${mod.id}`}
-                        className="group/link block min-w-0 focus:outline-none"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="truncate text-[16px] font-medium text-[var(--md-sys-color-on-surface)] group-hover/link:underline">
-                            {mod.info.title || mod.fileName}
-                          </h3>
-                          <span className="shrink-0 rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                            {mod.info.category}
-                          </span>
-                        </div>
-
-                      </Link>
+                        </Link>
 
 
 
-                      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3">
+                        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3">
 
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <Link
-                            href={`/mods/${mod.id}`}
-                            className="inline-flex min-h-[44px] sm:min-h-0 items-center rounded-full bg-[var(--md-sys-color-secondary-container)] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 gap-1 focus-visible:ring-[var(--md-sys-color-primary)]"
-                          ><CornerDownRight className="h-3.5 w-3.5" />
-                            <span>Details</span>
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setHoveredPreview(null);
-                              setDeleteTargets([mod]);
-                            }}
-                            aria-label={`Delete ${mod.fileName} from local folder`}
-                            title="Delete from local folder"
-                            className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-3 py-1.5 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-error)]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Delete</span>
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Link
+                              href={`/mods/${mod.id}`}
+                              className="inline-flex min-h-[44px] sm:min-h-0 items-center rounded-full bg-[var(--md-sys-color-secondary-container)] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 gap-1 focus-visible:ring-[var(--md-sys-color-primary)]"
+                            ><CornerDownRight className="h-3.5 w-3.5" />
+                              <span>Info</span>
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setHoveredPreview(null);
+                                setDeleteTargets([mod]);
+                              }}
+                              aria-label={`Delete ${mod.fileName} from local folder`}
+                              title="Delete from local folder"
+                              className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-3 py-1.5 font-mono text-[11px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-error)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </article>
-                );
-              })}
+                    </article>
+                  );
+                })}
               </motion.div>
             ) : (
               <motion.ul
@@ -909,143 +909,143 @@ export function ModsDashboard() {
                 transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
                 className="divide-y divide-[var(--md-sys-color-outline-variant)]/50"
               >
-              {paginatedMods.map((mod) => {
-                const isSelected = selectedIds.has(mod.id);
-                return (
-                  <li
-                    key={mod.id}
-                    className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected
-                      ? 'bg-[var(--md-sys-color-primary-container)]/20'
-                      : 'hover:bg-[var(--md-sys-color-surface-container-high)]/60'
-                      }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleSelectOne(mod.id)}
-                        aria-label={`Select ${mod.fileName}`}
-                        className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
-                      />
+                {paginatedMods.map((mod) => {
+                  const isSelected = selectedIds.has(mod.id);
+                  return (
+                    <li
+                      key={mod.id}
+                      className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${isSelected
+                        ? 'bg-[var(--md-sys-color-primary-container)]/20'
+                        : 'hover:bg-[var(--md-sys-color-surface-container-high)]/60'
+                        }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelectOne(mod.id)}
+                          aria-label={`Select ${mod.fileName}`}
+                          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-[var(--md-sys-color-outline)] bg-transparent accent-[var(--md-sys-color-primary)]"
+                        />
 
-                      <Link
-                        href={`/mods/${mod.id}`}
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className="relative hidden h-12 w-20 shrink-0 overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)] sm:block"
-                      >
-                        {mod.info.previewImages[0] ? (
-                          <Image
-                            unoptimized
-                            src={`/api/mods/${encodeURIComponent(mod.id)}/preview?entry=${encodeURIComponent(mod.info.previewImages[0])}`}
-                            alt=""
-                            fill
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[var(--md-sys-color-outline)]">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </Link>
-
-                      <div className="min-w-0 flex-1">
                         <Link
                           href={`/mods/${mod.id}`}
-                          className="group block focus:outline-none"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          className="relative hidden h-12 w-20 shrink-0 overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-lowest)] sm:block"
                         >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              onMouseEnter={(event) => handleNameHover(event, mod)}
-                              onMouseMove={(event) => handleNameHover(event, mod)}
-                              onMouseLeave={() => setHoveredPreview(null)}
-                              className="truncate font-mono text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover:underline"
-                            >
-                              {mod.fileName}
-                            </span>
-                            <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                              {mod.info.category}
-                            </span>
-                            {mod.info.version && (
-                              <span className="font-mono text-xs text-[var(--md-sys-color-outline)]">
-                                v{mod.info.version}
-                              </span>
-                            )}
-                          </div>
+                          {mod.info.previewImages[0] ? (
+                            <Image
+                              unoptimized
+                              src={`/api/mods/${encodeURIComponent(mod.id)}/preview?entry=${encodeURIComponent(mod.info.previewImages[0])}`}
+                              alt=""
+                              fill
+                              className="object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[var(--md-sys-color-outline)]">
+                              <ImageIcon className="h-4 w-4" />
+                            </div>
+                          )}
+                        </Link>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                            {mod.info.title && (
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/mods/${mod.id}`}
+                            className="group block focus:outline-none"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
                               <span
                                 onMouseEnter={(event) => handleNameHover(event, mod)}
                                 onMouseMove={(event) => handleNameHover(event, mod)}
                                 onMouseLeave={() => setHoveredPreview(null)}
-                                className="truncate text-[var(--md-sys-color-on-surface)]"
+                                className="truncate font-mono text-sm font-medium text-[var(--md-sys-color-on-surface)] group-hover:underline"
                               >
-                                {mod.info.title}
+                                {mod.fileName}
                               </span>
-                            )}
-                            {mod.info.author && (
-                              <span className="text-[var(--md-sys-color-outline)]">
-                                by {mod.info.author}
+                              <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                                {mod.info.category}
                               </span>
-                            )}
-                          </div>
-                        </Link>
+                              {mod.info.version && (
+                                <span className="font-mono text-xs text-[var(--md-sys-color-outline)]">
+                                  v{mod.info.version}
+                                </span>
+                              )}
+                            </div>
 
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <code className="truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-                            {mod.expectedDownloadLink}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(mod)}
-                            className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
-                          >
-                            {copiedId === mod.id ? 'Copied' : 'Copy'}
-                          </button>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                              {mod.info.title && (
+                                <span
+                                  onMouseEnter={(event) => handleNameHover(event, mod)}
+                                  onMouseMove={(event) => handleNameHover(event, mod)}
+                                  onMouseLeave={() => setHoveredPreview(null)}
+                                  className="truncate text-[var(--md-sys-color-on-surface)]"
+                                >
+                                  {mod.info.title}
+                                </span>
+                              )}
+                              {mod.info.author && (
+                                <span className="text-[var(--md-sys-color-outline)]">
+                                  by {mod.info.author}
+                                </span>
+                              )}
+                            </div>
+                          </Link>
+
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <code className="truncate font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                              {mod.expectedDownloadLink}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopy(mod)}
+                              className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-white/[0.08] hover:text-[var(--md-sys-color-on-surface)]"
+                            >
+                              {copiedId === mod.id ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex shrink-0 items-center gap-4 pl-7 text-xs text-[var(--md-sys-color-on-surface-variant)] sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
-                      <div className="flex items-center gap-2">
-                        {mod.inDatabase ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-success-container)] px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-success-container)]">
-                            In DB
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-warning-container)] px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-warning-container)]">
-                            Not in DB
-                          </span>
-                        )}
-                        <Link
-                          href={`/mods/${mod.id}`}
-                          className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
-                        >
-                          Details →
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeleteError(null);
-                            setHoveredPreview(null);
-                            setDeleteTargets([mod]);
-                          }}
-                          aria-label={`Delete ${mod.fileName} from local folder`}
-                          title="Delete from local folder"
-                          className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 font-mono text-[12px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          <span>Delete</span>
-                        </button>
+                      <div className="flex shrink-0 items-center gap-4 pl-7 text-xs text-[var(--md-sys-color-on-surface-variant)] sm:flex-col sm:items-end sm:gap-1.5 sm:pl-0">
+                        <div className="flex items-center gap-2">
+                          {mod.inDatabase ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-success-container)] px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-success-container)]">
+                              In DB
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-warning-container)] px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-warning-container)]">
+                              Not in DB
+                            </span>
+                          )}
+                          <Link
+                            href={`/mods/${mod.id}`}
+                            className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-mono text-[12px] font-medium text-[var(--md-sys-color-on-secondary-container)] transition-all hover:brightness-110"
+                          >
+                            Details →
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setHoveredPreview(null);
+                              setDeleteTargets([mod]);
+                            }}
+                            aria-label={`Delete ${mod.fileName} from local folder`}
+                            title="Delete from local folder"
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error-container)]/60 px-2.5 py-1 font-mono text-[12px] text-[var(--md-sys-color-on-error-container)] transition-all hover:bg-[var(--md-sys-color-error-container)]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                        <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
+                          {formatBytes(mod.sizeBytes)} • {formatDate(mod.modifiedAt)}
+                        </span>
                       </div>
-                      <span className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
-                        {formatBytes(mod.sizeBytes)} • {formatDate(mod.modifiedAt)}
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
+                    </li>
+                  );
+                })}
               </motion.ul>
             )}
           </AnimatePresence>
