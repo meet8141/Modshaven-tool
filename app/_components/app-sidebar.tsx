@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowDownToLine,
   FolderArchive,
   Menu,
   PanelLeftClose,
@@ -11,8 +12,17 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { M3_EMPHASIZED_EASE, M3_PILL_SPRING } from '@/components/ui/motion';
+import type { AppUpdateStatus } from '@/lib/system/update';
+import { AppUpdateModal } from './app-update-modal';
 
 const SIDEBAR_HIDDEN_STORAGE_KEY = 'modshaven-sidebar-hidden';
 const SIDEBAR_HIDDEN_EVENT = 'modshaven:sidebar-hidden-change';
@@ -167,11 +177,39 @@ function SidebarNavList({
 function ActiveSidebarShell() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const lastCheckTimeRef = useRef<number>(0);
+
   const sidebarHidden = useSyncExternalStore(
     subscribeSidebarHidden,
     getSidebarHiddenSnapshot,
     getSidebarHiddenServerSnapshot
   );
+
+  const refreshUpdateStatus = useCallback(async () => {
+    try {
+      const response = await fetch('/api/system/update', { cache: 'no-store' });
+      if (!response.ok) return;
+      const payload = (await response.json()) as AppUpdateStatus;
+      setUpdateStatus(payload);
+      lastCheckTimeRef.current = Date.now();
+    } catch {
+      // Ignore silent background update check errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => refreshUpdateStatus());
+
+    function onFocus() {
+      if (Date.now() - lastCheckTimeRef.current > 5 * 60 * 1000) {
+        void refreshUpdateStatus();
+      }
+    }
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshUpdateStatus]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -216,15 +254,28 @@ function ActiveSidebarShell() {
           <BrandLogo />
         </Link>
 
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          aria-label="Open navigation menu"
-          aria-expanded={mobileOpen}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          {updateStatus?.updateAvailable && (
+            <button
+              type="button"
+              onClick={() => setUpdateModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--md-sys-color-primary-container)] px-3 text-xs font-medium text-[var(--md-sys-color-on-primary-container)] transition-all hover:brightness-110"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" />
+              <span>Update ({updateStatus.behindCount})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open navigation menu"
+            aria-expanded={mobileOpen}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        </div>
       </header>
 
       {/* Desktop persistent Material 3 Navigation Drawer or collapsed Show button */}
@@ -279,6 +330,38 @@ function ActiveSidebarShell() {
                   pillLayoutId="sidebar-active-pill-desktop"
                 />
               </div>
+
+              <AnimatePresence>
+                {updateStatus?.updateAvailable && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.2, ease: M3_EMPHASIZED_EASE }}
+                    className="px-3 pb-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setUpdateModalOpen(true)}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-[var(--md-sys-color-primary)]/40 bg-[var(--md-sys-color-primary-container)]/70 px-3.5 py-3 text-left text-[var(--md-sys-color-on-primary-container)] transition-all hover:bg-[var(--md-sys-color-primary-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]">
+                        <ArrowDownToLine className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium leading-tight">
+                          Update Available
+                        </p>
+                        <p className="mt-0.5 truncate font-mono text-[10px] opacity-85">
+                          {updateStatus.behindCount} new{' '}
+                          {updateStatus.behindCount === 1 ? 'commit' : 'commits'} on{' '}
+                          {updateStatus.targetBranch}
+                        </p>
+                      </div>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div className="flex items-center justify-between border-t border-[var(--md-sys-color-outline-variant)]/50 px-5 py-3.5">
                 <p className="font-mono text-[11px] text-[var(--md-sys-color-outline)]">
@@ -336,10 +419,60 @@ function ActiveSidebarShell() {
                   onNavigate={() => setMobileOpen(false)}
                 />
               </div>
+
+              {updateStatus?.updateAvailable && (
+                <div className="border-t border-[var(--md-sys-color-outline-variant)]/50 p-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      setUpdateModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-[var(--md-sys-color-primary)]/40 bg-[var(--md-sys-color-primary-container)]/70 px-3.5 py-3 text-left text-[var(--md-sys-color-on-primary-container)] transition-all hover:bg-[var(--md-sys-color-primary-container)]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]">
+                      <ArrowDownToLine className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium leading-tight">Update Available</p>
+                      <p className="mt-0.5 truncate font-mono text-[10px] opacity-85">
+                        {updateStatus.behindCount} new{' '}
+                        {updateStatus.behindCount === 1 ? 'commit' : 'commits'}
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              )}
             </motion.aside>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Floating Update pill when desktop sidebar is hidden */}
+      <AnimatePresence>
+        {sidebarHidden && updateStatus?.updateAvailable && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={{ duration: 0.22, ease: M3_EMPHASIZED_EASE }}
+            onClick={() => setUpdateModalOpen(true)}
+            className="hidden md:fixed md:bottom-5 md:right-5 md:z-40 md:inline-flex items-center gap-2 rounded-full border border-[var(--md-sys-color-primary)]/50 bg-[var(--md-sys-color-primary-container)] px-4 py-2.5 text-xs font-medium text-[var(--md-sys-color-on-primary-container)] shadow-lg backdrop-blur-md transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)]"
+          >
+            <ArrowDownToLine className="h-4 w-4" />
+            <span>Update ({updateStatus.behindCount})</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      <AppUpdateModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        status={updateStatus}
+        onUpdated={refreshUpdateStatus}
+        onRefreshStatus={refreshUpdateStatus}
+      />
     </>
   );
 }

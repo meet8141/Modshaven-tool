@@ -34,8 +34,6 @@
 
 **Mods Haven Management Tool** is a Next.js App Router dashboard built with a **Material Design 3** dark interface, collapsible sidebar navigation (`Ctrl+B` / `Cmd+B`), and smooth page & modal transitions. It connects your local `.zip` mod library with **MongoDB**, **Cloudflare R2**, **VirusTotal**, **Google Gemini**, and the **Mods Haven** publishing API in one place.
 
----
-
 
 ## Quick Start
 
