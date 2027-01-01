@@ -18,8 +18,6 @@
 </p>
 
 <p>
-  <a href="#workspaces">Workspaces</a> •
-  <a href="#workflow">Workflow</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#environment-variables">Environment</a> •
   <a href="#project-structure">Structure</a> •
